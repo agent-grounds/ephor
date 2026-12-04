@@ -40,6 +40,11 @@ pub struct Fetched {
     /// for every other block, and for a custom-status block whose binding
     /// does not answer in the envelope.
     pub samples: Option<crate::monitors::route::Outcome>,
+    /// What the block answered but could not carry whole, said at refresh: a
+    /// field the forge would not give while it gave the rest
+    /// (§FS-022-deadlines.2.1). Not a failure, since the block answered, and
+    /// not silent either.
+    pub notes: Vec<String>,
 }
 
 impl Fetched {
@@ -49,7 +54,15 @@ impl Fetched {
             declared: None,
             answers: vec![(None, answer)],
             samples: None,
+            notes: Vec::new(),
         }
+    }
+
+    /// The block's notes, each said as its source's.
+    pub fn notes_of<'a>(&'a self, source: &'a str) -> impl Iterator<Item = String> + 'a {
+        self.notes
+            .iter()
+            .map(move |note| format!("{source}: {note}"))
     }
 
     /// The block as one contribution to its source's answer
@@ -184,11 +197,66 @@ pub fn run_capture(
 /// its own thread: a child that emits output before draining its input would
 /// otherwise deadlock against our write.
 pub fn run_capture_stdin(
-    mut command: Command,
+    command: Command,
     stdin: Option<String>,
     timeout: Duration,
     allow_failure: bool,
 ) -> Result<String, ProviderError> {
+    let said = run_said_stdin(command, stdin, timeout)?;
+    if !said.status.success() && !allow_failure {
+        return Err(said.failure());
+    }
+    Ok(said.stdout)
+}
+
+/// What a command printed on both streams, and how it ended: for a tool that
+/// prints an answer and fails on the same call, where what it answered is
+/// still to be read and its failure still to be reported in its own words.
+pub struct Said {
+    label: String,
+    pub status: std::process::ExitStatus,
+    pub stdout: String,
+    stderr: String,
+}
+
+impl Said {
+    /// The failure a command that did not succeed is reported with, naming the
+    /// command and quoting its diagnosis (§FS-001-forge-interface.6).
+    pub fn failure(&self) -> ProviderError {
+        ProviderError(format!(
+            "{} failed ({}): {}",
+            self.label,
+            self.status,
+            diagnosis(&self.stderr)
+        ))
+    }
+
+    /// Whether its error stream names `word`: what a refusal is about, where
+    /// the tool says.
+    pub fn names(&self, word: &str) -> bool {
+        self.stderr.contains(word)
+    }
+
+    /// Its standard output as JSON, refused naming the command where it is
+    /// not.
+    pub fn json(&self) -> Result<Value, ProviderError> {
+        serde_json::from_str(self.stdout.trim())
+            .map_err(|err| ProviderError(format!("{}: invalid JSON output: {err}", self.label)))
+    }
+}
+
+/// Run `command` with a timeout and say what it printed and how it ended,
+/// success or not; only a command that could not be run, or ran out of time,
+/// is an error here.
+pub fn run_said(command: Command, timeout: Duration) -> Result<Said, ProviderError> {
+    run_said_stdin(command, None, timeout)
+}
+
+fn run_said_stdin(
+    mut command: Command,
+    stdin: Option<String>,
+    timeout: Duration,
+) -> Result<Said, ProviderError> {
     let label = command_label(&command);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     if stdin.is_some() {
@@ -254,13 +322,12 @@ pub fn run_capture_stdin(
     }
     let stdout = stdout_thread.join().unwrap_or_default();
     let stderr = stderr_thread.join().unwrap_or_default();
-    if !status.success() && !allow_failure {
-        return Err(ProviderError(format!(
-            "{label} failed ({status}): {}",
-            diagnosis(&stderr)
-        )));
-    }
-    Ok(stdout)
+    Ok(Said {
+        label,
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 /// Words a line uses when it is reporting what went wrong rather than what is

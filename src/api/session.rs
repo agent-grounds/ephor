@@ -123,6 +123,16 @@ pub struct Session {
     /// claimed equally. Shown rather than dropped: a guess that lands wrong
     /// amends someone's matter silently (§FS-008-attribution.4).
     pub unattributed: Vec<Item>,
+    /// The reader's deadlines kept for what nothing claimed, so one whose
+    /// matter has left the bucket is still listed (§FS-022-deadlines.5.3).
+    pub unattributed_own: crate::deadline::Own,
+    /// The reader's deadlines kept for projects the site does not watch,
+    /// held where nothing narrowed the session, so the reading over every
+    /// watched project lists them too (§FS-022-deadlines.5.3).
+    pub unwatched_own: crate::deadline::Kept,
+    /// A scope selector narrowed the projects this session reads
+    /// (§FS-011-command-line.9).
+    pub narrowed: bool,
     /// Item actions: global, plus per-project extras.
     pub actions: Vec<ActionConfig>,
     pub project_actions: BTreeMap<String, Vec<ActionConfig>>,
@@ -136,6 +146,9 @@ pub struct Session {
     pub cleans: BTreeMap<String, String>,
     /// How long finished work stays under Recent (§FS-003-feed-categories.3).
     pub recent_days: u64,
+    /// How far ahead a hard deadline counts as near, from
+    /// `defaults.deadline_near` (§FS-022-deadlines.3.1).
+    pub near: chrono::TimeDelta,
     pub unread_only: bool,
     /// Per item id, what has been handed to the runtime about it.
     pub work: BTreeMap<String, WorkLines>,
@@ -546,15 +559,51 @@ impl Session {
         })
     }
 
+    /// The moment `now`, with the site's length for near
+    /// (§FS-022-deadlines.3.1): what every standing is judged against.
+    pub fn clock(&self, now: chrono::DateTime<Utc>) -> crate::deadline::Clock {
+        crate::deadline::Clock {
+            now,
+            near: self.near,
+        }
+    }
+
+    /// When the next deadline crossing of any matter shown comes after `now`
+    /// (§FS-022-deadlines.4): when a surface left open reads again, so a
+    /// deadline passing while it is open is seen to pass
+    /// (§FS-022-deadlines.8).
+    pub fn next_crossing(&self, now: chrono::DateTime<Utc>) -> Option<chrono::DateTime<Utc>> {
+        let clock = self.clock(now);
+        self.items()
+            .iter()
+            .filter(|item| !item.is_finished())
+            .filter_map(|item| item.deadlines().next_crossing(clock))
+            .min()
+    }
+
     /// Why each matter is back in front of the reader, keyed by matter key
-    /// (§FS-007-matters.5). Recomputed with the feed.
+    /// (§FS-007-matters.5): what moved, or the deadline crossing that brought
+    /// it back (§FS-022-deadlines.4.1). Recomputed with the feed. What nothing
+    /// claimed has never said what moved, so one of its matters that moved
+    /// comes back unread as it always did, and one that did not move says the
+    /// crossing that brought it back, as any matter does.
     pub fn recompute_resurfacing(&mut self) {
+        let clock = self.clock(Utc::now());
         let mut reasons = BTreeMap::new();
         for feed in &self.feeds {
             for matter in feed.matters() {
-                if let Some(reason) = cache::resurfacing(&self.seen, &matter) {
+                if let Some(reason) = cache::back(&self.seen, &matter, clock) {
                     reasons.insert(matter.key.as_str().to_string(), reason);
                 }
+            }
+        }
+        for item in &self.unattributed {
+            if cache::is_unread(&self.seen, item) {
+                continue;
+            }
+            let matter = crate::matter::Matter::of_item(item);
+            if let Some(reason) = cache::crossed(&self.seen, &matter, clock) {
+                reasons.insert(item.id.clone(), reason);
             }
         }
         self.resurfacing = reasons;
@@ -676,8 +725,12 @@ impl Session {
     /// into a row, so asking three times costs three times — and one walk per
     /// rebuild rather than per frame, since a draw that counts is a draw whose
     /// cost is paid again every time the cursor moves.
+    ///
+    /// Unread is per version and per deadline crossing, and a pressing deadline
+    /// counts with what needs a response (§FS-022-deadlines.4.2).
     pub fn recompute_stats(&mut self) {
         let now = Utc::now();
+        let clock = self.clock(now);
         let mut stats = BTreeMap::new();
         for project in self.projects.clone() {
             let Some(feed) = self.feed(&project) else {
@@ -689,9 +742,9 @@ impl Session {
                     continue;
                 }
                 total += 1;
-                if cache::is_unread(&self.seen, &item) {
+                if cache::is_unread_at(&self.seen, &item, clock) {
                     unread += 1;
-                    if item.needs_response {
+                    if item.needs_response || item.pressing(clock) {
                         respond += 1;
                     }
                 }
@@ -1160,6 +1213,9 @@ impl Session {
             resurfacing: BTreeMap::new(),
             settling: BTreeSet::new(),
             unattributed: Vec::new(),
+            unattributed_own: Default::default(),
+            unwatched_own: Default::default(),
+            narrowed: scope.narrowed(),
             actions: config.actions.clone(),
             project_actions: config
                 .projects
@@ -1187,6 +1243,7 @@ impl Session {
                 .filter_map(|(id, project)| project.clean.clone().map(|clean| (id.clone(), clean)))
                 .collect(),
             recent_days: config.defaults.recent_days,
+            near: config.defaults.deadline_near,
             unread_only: true,
             work: BTreeMap::new(),
             job_news: BTreeMap::new(),
@@ -1220,14 +1277,28 @@ impl Session {
             .map(|feed| feed.items().collect())
             .unwrap_or_default();
         self.settling = unattributed.iter().flat_map(settling_in).collect();
+        self.unattributed_own = match unattributed {
+            Some(feed) => feed.own,
+            None => crate::feed::deadline_store::Store::site()
+                .for_project(crate::feed::refresh::UNATTRIBUTED)?,
+        };
         for project in self.projects.clone() {
             match cache::load_feed(&project)? {
                 Some(feed) => self.feeds.push(feed),
+                // A project nothing has refreshed may still have deadlines the
+                // reader kept for it (§FS-022-deadlines.5.3).
                 None => self.feeds.push(ProjectFeed {
+                    own: crate::feed::deadline_store::Store::site().for_project(&project)?,
                     project,
                     ..ProjectFeed::default()
                 }),
             }
+        }
+        // And those of projects the site no longer watches, read where
+        // nothing narrowed the session (§FS-022-deadlines.5.3).
+        if !self.narrowed {
+            let own = crate::feed::deadline_store::Store::site().read()?;
+            self.unwatched_own = self.unwatched(&own);
         }
         self.recompute_behind_saying(say);
         self.recompute_placements();

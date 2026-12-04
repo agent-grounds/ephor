@@ -282,6 +282,9 @@ fn pull_request() -> PullRequest {
         }),
         assignees: Some(vec!["you".into()]),
         labels: Some(vec!["bug".into()]),
+        soft_deadline: Some("2026-12-08".into()),
+        hard_deadline: Some("2026-12-10T17:00:00+01:00".into()),
+        deadline_reason: Some("milestone 4.2".into()),
     }
 }
 
@@ -303,6 +306,9 @@ fn issue() -> Issue {
             url: Some("https://tracker.example/APP-11".into()),
         }]),
         messages: vec![message()],
+        soft_deadline: Some("2026-12-08".into()),
+        hard_deadline: Some("2026-12-10T17:00:00+01:00".into()),
+        deadline_reason: Some("milestone 4.2".into()),
     }
 }
 
@@ -433,6 +439,29 @@ fn a_full_notice_is_exactly_what_the_schema_declares() {
 fn a_full_conversation_is_exactly_what_the_schema_declares() {
     let problems = holds(&wire(&conversation()), "conversation");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The answer's `data` is passthrough save three names, and the schema a
+/// source's author reads says which: the two a matter's deadlines are read
+/// from, and the one ephor keeps for what is in force
+/// (§FS-006-project-interface.4, §FS-022-deadlines.2.1).
+#[test]
+fn the_answer_names_the_keys_its_passthrough_reserves() {
+    let schema = answer();
+    for (at, data) in [
+        ("the envelope's", &schema["properties"]["data"]),
+        (
+            "a matter's",
+            &schema["$defs"]["matter"]["properties"]["data"],
+        ),
+    ] {
+        let said = data["description"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{at} data has a description: {data:#}"));
+        for name in ["soft_deadline", "hard_deadline", "deadline is ephor's own"] {
+            assert!(said.contains(name), "{at} data names {name}: {said}");
+        }
+    }
 }
 
 /// The machinery itself: a key nobody declared is found, at the top and

@@ -166,6 +166,7 @@ LEDGER = (
 #: what is on disk, and joins this list when that prober moves to sources.
 CORE = (
     "matter",
+    "deadline",
     "attribution",
     "slug",
     "ticket_ids",

@@ -117,6 +117,12 @@ pub enum Command {
     /// What each project's monitors say now, and how they moved over a
     /// window: the Monitors page as a table, or one monitor in detail.
     Monitors(MonitorsArgs),
+    /// What is due, in time order: every matter with a deadline in force,
+    /// grouped by where it stands — the Timing page as a table.
+    Timing(TimingArgs),
+    /// Set, set aside or clear a matter's soft or hard deadline, the move `D`
+    /// makes.
+    Deadline(DeadlineArgs),
     /// A matter's recorded conversation, and the reply a run drafted.
     Thread(ThreadArgs),
     /// Post a reaction on one message of a matter.
@@ -1473,6 +1479,71 @@ pub struct MonitorsShowArgs {
     pub json: bool,
 }
 
+/// `ephor timing` (§FS-022-deadlines.6, §FS-011-command-line.14): the Timing
+/// page as a table. It reads the cache and the reader's deadlines, and fetches
+/// and writes nothing.
+#[derive(Args, Debug, Default)]
+pub struct TimingArgs {
+    /// Only this project's matters (omit for every watched project).
+    pub project: Option<String>,
+
+    /// List ended deadlines too: finished matters that carry one, and the
+    /// reader's entries past their window (§FS-022-deadlines.6.2).
+    #[arg(long)]
+    pub all: bool,
+
+    /// Exit 4 where a hard deadline listed is near or has passed
+    /// (§FS-022-deadlines.6.3).
+    #[arg(long)]
+    pub check: bool,
+
+    /// Emit the published `timing` view instead of a table.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `ephor deadline` (§FS-022-deadlines.7, §FS-011-command-line.14). Each
+/// `<WHEN>` is a date (`2026-12-10`), a date and time on this machine's clock
+/// (`2026-12-10T17:00`), an instant with its offset, a length from now (`3d`,
+/// `12h`, `2w`), `none` to set aside what the source states, or `clear` to take
+/// your word back (§FS-022-deadlines.7.1), and the help says so.
+#[derive(Args, Debug)]
+#[command(group(clap::ArgGroup::new("which").required(true).multiple(true).args(["soft", "hard"])))]
+#[command(after_help = WHEN_FORMS)]
+pub struct DeadlineArgs {
+    /// The matter, by its feed id.
+    pub id: String,
+
+    /// The project whose matter it is, where more than one project reports
+    /// the id; ephor refuses such an id without it rather than guess
+    /// (§FS-022-deadlines.7).
+    #[arg(long)]
+    pub project: Option<String>,
+
+    /// The soft deadline: when it should be done. A `<WHEN>` that begins with
+    /// `-` is taken as one, so ephor says why it does not read.
+    #[arg(long, value_name = "WHEN", allow_hyphen_values = true)]
+    pub soft: Option<String>,
+
+    /// The hard deadline: when it must be done.
+    #[arg(long, value_name = "WHEN", allow_hyphen_values = true)]
+    pub hard: Option<String>,
+
+    /// Emit the outcome as JSON (§REQ-002-parity.3).
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// What `ephor deadline --help` says a `<WHEN>` is: the table of
+/// §FS-022-deadlines.7.1.
+const WHEN_FORMS: &str = "A <WHEN> is one of:
+  2026-12-10                 23:59:59 that day, on this machine's clock
+  2026-12-10T17:00           that time, on this machine's clock (or T17:00:00)
+  2026-12-10T17:00:00Z       that instant, with its offset (or +01:00)
+  3d, +3d, 12h, 2w, 90m      that long from now
+  none                       set aside what the source states, until it says another time
+  clear                      take your word back";
+
 #[derive(Subcommand, Debug)]
 pub enum OperationsCommand {
     /// Watch a live run by attaching to it (§FS-011-command-line.8). Leaving
@@ -1657,5 +1728,53 @@ mod tests {
             panic!("expected work lay");
         };
         assert_eq!(args.values, ["base.yaml", "local.json"]);
+    }
+
+    /// `ephor deadline --help` says every way a `<WHEN>` is written
+    /// (§FS-022-deadlines.7), on the page the binary prints: the one that
+    /// also says which global flags the verb refuses (§FS-011-command-line.9.1).
+    #[test]
+    fn deadline_help_says_what_a_when_is() {
+        use clap::CommandFactory;
+        let mut root = crate::scope::help_says_what_it_refuses(Cli::command());
+        let page = root.find_subcommand_mut("deadline").expect("deadline");
+        for help in [
+            page.render_long_help().to_string(),
+            page.render_help().to_string(),
+        ] {
+            for form in [
+                "2026-12-10T17:00",
+                "3d, +3d, 12h, 2w, 90m",
+                "none ",
+                "clear ",
+            ] {
+                assert!(help.contains(form), "{form} missing from:\n{help}");
+            }
+            assert!(
+                help.contains("deadline takes no scope selector"),
+                "the refusal is said too:\n{help}"
+            );
+        }
+    }
+
+    /// A length written with a `-` reaches ephor's own refusal rather than
+    /// clap's, which would take it for a flag (§FS-022-deadlines.7.1).
+    #[test]
+    fn a_when_that_begins_with_a_dash_is_a_value() {
+        for flag in ["--soft", "--hard"] {
+            let cli = Cli::try_parse_from(["ephor", "deadline", "poll:pin", flag, "-3d"])
+                .expect("parses");
+            let Command::Deadline(args) = cli.command else {
+                panic!("expected deadline");
+            };
+            let when = args.soft.or(args.hard).expect("the value");
+            assert_eq!(when, "-3d");
+            let refused =
+                crate::deadline::When::read(&when, chrono::Utc::now(), &chrono::Utc).unwrap_err();
+            assert!(
+                refused.starts_with("'-3d' is not a time ephor reads: "),
+                "{refused}"
+            );
+        }
     }
 }

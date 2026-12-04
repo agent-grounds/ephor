@@ -36,6 +36,7 @@ mod process;
 mod prompt;
 mod refresh_picker;
 mod thread;
+mod timing;
 mod waiting;
 mod work;
 
@@ -78,8 +79,14 @@ use process::ProcessScreen;
 use prompt::{Asking, Prompt, PromptOutcome};
 use refresh_picker::{PickerOutcome, RefreshPicker};
 use thread::ThreadScreen;
+use timing::TimingScreen;
 use waiting::WaitingScreen;
 use work::WorkScreen;
+
+/// The matters a screen's rows lead to, by project and feed id: two projects
+/// may report one id, and a row leads to its own project's matter
+/// (§FS-022-deadlines.8.2).
+pub(crate) type Matters = std::collections::BTreeMap<(String, String), Item>;
 
 /// What a screen asks the shell to do in response to a key.
 pub(crate) enum Action {
@@ -287,6 +294,9 @@ pub(crate) enum Action {
     /// screen: `ephor refresh <project> --monitors-now`
     /// (§FS-021-monitors.18.10).
     RefreshMonitors(String),
+    /// Ask for the deadline of this matter: `D`'s prompt, opened holding
+    /// what is in force (§FS-022-deadlines.8.2).
+    AskDeadline(Item),
     SetMessage(String),
 }
 
@@ -319,6 +329,8 @@ enum Screen {
     Burn(BurnScreen),
     /// The Monitors page and one monitor's detail (§FS-021-monitors.18).
     Monitors(MonitorsScreen),
+    /// What is due, in time order (§FS-022-deadlines.8).
+    Timing(TimingScreen),
     /// A new matter being processed, or every unambiguous one previewed
     /// (§FS-019-waiting.7).
     Process(ProcessScreen),
@@ -401,6 +413,10 @@ struct App {
     /// When the open Monitors page last took its reading from the tick
     /// (§FS-021-monitors.18.2).
     monitors_ticked_at: std::time::Instant,
+    /// When the next deadline crossing of a matter shown comes, worked out
+    /// when the view is rebuilt and watched from the tick
+    /// (§FS-022-deadlines.8).
+    crossing: Option<DateTime<Utc>>,
     /// What ephor is running beneath this screen (§FS-005-dispatch.17), read
     /// from where jobs are written rather than from anything that remembers
     /// starting one — a job another ephor started is in here too. Refreshed
@@ -501,6 +517,7 @@ impl App {
             work_seen: None,
             burn_ticked_at: std::time::Instant::now(),
             monitors_ticked_at: std::time::Instant::now(),
+            crossing: None,
             jobs: Vec::new(),
             message: String::new(),
         };
@@ -746,6 +763,7 @@ impl App {
                 Screen::Operations(board) => board.handle_key(key.code),
                 Screen::Burn(page) => page.handle_key(key.code),
                 Screen::Monitors(page) => page.handle_key(key.code),
+                Screen::Timing(page) => page.handle_key(key.code),
                 Screen::Process(screen) => screen.handle_key(key.code),
             };
             // A finished job's line stays under its subject until the reader
@@ -776,16 +794,11 @@ impl App {
             Action::Quit => return Ok(true),
             Action::SetMessage(message) => self.message = message,
             Action::OpenUrl(url) => self.open_url(terminal, config, url)?,
-            Action::OpenThread { item, or_url } => {
-                // What a run drafted about this matter, read from the work
-                // root every time it is shown (§FS-005-dispatch.13).
-                let reading = self.ctx.conversation(&item);
-                match ThreadScreen::open_reading(item.clone(), reading) {
-                    Some(screen) => self.screen = Screen::Thread(screen),
-                    None if or_url => self.open_url(terminal, config, item.url)?,
-                    None => self.message = "No messages recorded for this item".to_string(),
-                }
-            }
+            Action::OpenThread { item, or_url } => match self.open_thread(&item) {
+                true => {}
+                false if or_url => self.open_url(terminal, config, item.url)?,
+                false => self.message = "No messages recorded for this item".to_string(),
+            },
             Action::OpenGate(item) => match GateScreen::open(item) {
                 Some(screen) => self.screen = Screen::Gate(screen),
                 None => self.message = "No gate recorded for this item".to_string(),
@@ -811,6 +824,7 @@ impl App {
             }
             Action::ReadMonitor => self.read_monitor(),
             Action::RefreshMonitors(project) => self.refresh_monitors(config, &project),
+            Action::AskDeadline(item) => self.ask_deadline(item),
             Action::MarkDone { marks, pop } => {
                 self.mark_done(marks)?;
                 if pop {
@@ -1463,6 +1477,8 @@ impl App {
                 self.rebuild_view();
                 self.open_work(item);
             }
+            // `ephor deadline` is this call (§FS-022-deadlines.8.2).
+            Asking::Deadline(item) => self.deadline_answered(item, line),
             // `ephor work dismiss` is this call (§FS-019-waiting.7.4).
             Asking::Dismiss(item) => {
                 let outcome = self.ctx.dismiss(&item, line);
@@ -2412,6 +2428,7 @@ impl App {
         self.ctx.recompute_stats();
         self.navigator.rebuild(&self.ctx);
         self.waiting_stale = true;
+        self.crossing = self.ctx.next_crossing(Utc::now());
     }
 
     fn mark_done(&mut self, marks: Vec<(String, DateTime<Utc>, String)>) -> Result<()> {
@@ -2507,6 +2524,7 @@ impl App {
             self.reload_feeds()?;
             // What the run read is on the Monitors page once it lands (§FS-021-monitors.18.10).
             self.reload_monitors();
+            self.reload_timing();
         }
         Ok(true)
     }
@@ -2572,8 +2590,11 @@ impl App {
         // The two watch-only pages are one modal layer: opening either over
         // the other replaces it and keeps the screen the pair opened over,
         // rather than burying it under a slot that only holds one
-        // (§FS-005-dispatch.15).
-        if !matches!(previous, Screen::Burn(_) | Screen::Monitors(_)) {
+        // (§FS-005-dispatch.15). The Timing page is one more of them (§FS-022-deadlines.8).
+        if !matches!(
+            previous,
+            Screen::Burn(_) | Screen::Monitors(_) | Screen::Timing(_)
+        ) {
             self.saved = Some(previous);
         }
     }
@@ -2592,7 +2613,26 @@ impl App {
             KeyCode::Char('O') => self.toggle_overview(),
             // The Monitors page from anywhere, closed back the same way (§FS-021-monitors.18.1).
             KeyCode::Char('M') => self.toggle_monitors(),
+            // The Timing page from anywhere, closed back the same way (§FS-022-deadlines.8).
+            KeyCode::Char('T') => self.toggle_timing(),
             _ => return false,
+        }
+        true
+    }
+
+    /// The matter's conversation over the screen, where it has one: what a run
+    /// drafted about it read from the work root every time it is shown
+    /// (§FS-005-dispatch.13). A matter opened from the Timing page keeps the
+    /// page, to go back to it (§FS-022-deadlines.8.1). False where there is
+    /// nothing recorded to show.
+    fn open_thread(&mut self, item: &Item) -> bool {
+        let reading = self.ctx.conversation(item);
+        let Some(screen) = ThreadScreen::open_reading(item.clone(), reading) else {
+            return false;
+        };
+        let opened_from = std::mem::replace(&mut self.screen, Screen::Thread(screen));
+        if let (Screen::Timing(page), Screen::Thread(thread)) = (opened_from, &mut self.screen) {
+            thread.timing = Some(Box::new(page));
         }
         true
     }
@@ -2606,8 +2646,16 @@ impl App {
         if self.back_to_monitors() {
             return;
         }
+        // A matter opened from the Timing page goes back to it (§FS-022-deadlines.8.1).
+        if self.back_to_timing() {
+            return;
+        }
         if matches!(self.screen, Screen::Monitors(_)) {
             self.close_monitors();
+            return;
+        }
+        if matches!(self.screen, Screen::Timing(_)) {
+            self.close_timing();
             return;
         }
         self.screen = match self.saved.take() {
@@ -2658,26 +2706,40 @@ impl App {
     }
 
     /// The matters the Waiting rows lead to, resolved once with the reading
-    /// rather than on a key.
-    fn waiting_items(
-        &self,
-        view: &crate::api::views::Waiting,
-    ) -> std::collections::BTreeMap<String, Item> {
-        let wanted: std::collections::BTreeSet<&String> = view
+    /// rather than on a key, each under its own project.
+    fn waiting_items(&self, view: &crate::api::views::Waiting) -> Matters {
+        // A running row's matter too, which `D` asks about (§FS-022-deadlines.8.2).
+        let wanted: std::collections::BTreeSet<(&str, &str)> = view
             .on_you
             .iter()
-            .flat_map(|row| row.review.iter().chain(row.item.iter()))
-            .chain(view.new.iter().map(|row| &row.id))
+            .flat_map(|row| {
+                row.review
+                    .iter()
+                    .chain(row.item.iter())
+                    .map(|id| (row.project.as_str(), id.as_str()))
+            })
+            .chain(
+                view.new
+                    .iter()
+                    .map(|row| (row.project.as_str(), row.id.as_str())),
+            )
+            .chain(
+                view.running
+                    .iter()
+                    .filter_map(|row| row.item.as_deref().map(|id| (row.project.as_str(), id))),
+            )
             .collect();
         // One walk of the feeds for every row, not a walk per row: building a
         // matter out of the cache costs the whole feed once.
-        let mut items = std::collections::BTreeMap::new();
+        let mut items = Matters::new();
         if wanted.is_empty() {
             return items;
         }
-        for item in self.ctx.feeds.iter().flat_map(|feed| feed.items()) {
-            if wanted.contains(&item.id) {
-                items.insert(item.id.clone(), item);
+        for feed in &self.ctx.feeds {
+            for item in feed.items() {
+                if wanted.contains(&(feed.project.as_str(), item.id.as_str())) {
+                    items.insert((feed.project.clone(), item.id.clone()), item);
+                }
             }
         }
         items
@@ -2769,8 +2831,11 @@ impl App {
         let cache_moved = self.cache_freshness.observe(&self.ctx.feeds);
         // The burn store and the Monitors page, where the page that reads
         // one is open, stay on their own slower clocks (§FS-013-burn.8,
-        // §FS-021-monitors.18.2).
-        let burned = self.tick_burn() | self.tick_monitors();
+        // §FS-021-monitors.18.2); a deadline crossing reads again whatever
+        // is open, and the Timing page reads again each minute, so how long
+        // is left ages on it (§FS-022-deadlines.8).
+        let burned =
+            self.tick_burn() | self.tick_monitors() | self.tick_crossing() | self.tick_timing();
         // Jobs first, and whatever screen the reader is on: a job ending is
         // news exactly as a ticket parking is (§FS-005-dispatch.17), and the
         // re-listing below must not take an ended job away before it is said.
@@ -2973,6 +3038,7 @@ impl App {
                 Screen::Operations(board) => board.title(),
                 Screen::Burn(page) => page.title(),
                 Screen::Monitors(page) => page.title(width),
+                Screen::Timing(page) => page.title(),
                 Screen::Process(screen) => screen.title(),
             },
         };
@@ -3024,6 +3090,7 @@ impl App {
                 Screen::Operations(board) => board.footer().to_string(),
                 Screen::Burn(page) => page.footer().to_string(),
                 Screen::Monitors(page) => page.footer().to_string(),
+                Screen::Timing(page) => page.footer().to_string(),
                 Screen::Process(screen) => screen.footer(),
             }
         };
@@ -3088,6 +3155,7 @@ impl App {
             }
             Screen::Burn(page) => page.draw(frame, body_area),
             Screen::Monitors(page) => page.draw(frame, body_area),
+            Screen::Timing(page) => page.draw(frame, body_area),
             Screen::Process(screen) => screen.draw(frame, body_area),
         }
         if let Some(menu) = &self.menu {
@@ -3149,3 +3217,7 @@ mod waiting_app_tests;
 #[cfg(test)]
 #[path = "monitors_app_tests.rs"]
 mod monitors_app_tests;
+
+#[cfg(test)]
+#[path = "timing_app_tests.rs"]
+mod timing_app_tests;

@@ -371,8 +371,23 @@
         "behind_upstream": {
           "type": "boolean",
           "description": "The matter's branch trails its own published copy (true) or is level with it (false), measured in the checkout. A branch published nowhere matches neither (FS-004-quick-actions.8)."
+        },
+        "deadline": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "soft": { "$ref": "#/$defs/deadlineWithin" },
+            "hard": { "$ref": "#/$defs/deadlineWithin" }
+          },
+          "description": "How close the matter's deadline in force must be, whoever stated it (FS-005-dispatch.31.3): each deadline named must be at most that far ahead, passed included, and '0h' asks for one that has passed. Where both are named, both must hold. A matter with no such deadline in force, and a finished one, is refused. An empty map asks for nothing and is refused."
         }
       }
+    },
+    "deadlineWithin": {
+      "type": "string",
+      "pattern": "^[0-9]+[mhdw]$",
+      "description": "A whole number and a unit: m minutes, h hours, d days, w weeks. '0h' is a deadline that has passed (FS-005-dispatch.31.3)."
     }
   }
 }

@@ -26,9 +26,9 @@ use serde_json::Value;
 
 use crate::feed::model::Item;
 use crate::feed::provider::{
-    command_exists, run_json, Provider, ProviderContext, ProviderError, ProviderResult,
+    command_exists, run_json, Fetched, Provider, ProviderContext, ProviderError, ProviderResult,
 };
-use crate::feed::providers::github;
+use crate::feed::providers::github::{self, MilestoneDue};
 use crate::feed::providers::{
     gh_command, github_login, names_under, parse_config, parse_github_time,
 };
@@ -81,6 +81,11 @@ struct Config {
     /// every repository you have ever commented in.
     #[serde(default)]
     unclaimed: bool,
+    /// Which deadline the due date of the milestone an issue sits in is:
+    /// `"hard"`, the default, `"soft"`, or `"off"` for none, and then no
+    /// milestone is asked for (§FS-001-forge-interface.1).
+    #[serde(default)]
+    milestone_due: MilestoneDue,
     #[serde(default)]
     host: Option<String>,
 }
@@ -288,6 +293,7 @@ impl GithubIssues {
         &self,
         ctx: &ProviderContext,
         questions: &[Question<'q>],
+        notes: &mut Vec<String>,
     ) -> Result<Vec<(Question<'q>, Vec<Value>)>, ProviderError> {
         let searches: Vec<github::Search> = questions
             .iter()
@@ -297,13 +303,15 @@ impl GithubIssues {
                 query: self.query(*question),
             })
             .collect();
-        let mut answers = github::search(
+        let searched = github::search(
             self.config.host.as_deref(),
             &searches,
-            SEARCH_SELECTION,
+            &self.config.milestone_due.selection(SEARCH_SELECTION),
             self.config.limit,
             ctx.timeout,
         )?;
+        notes.extend(searched.notes);
+        let mut answers = searched.found;
         let mut found = Vec::new();
         for (index, question) in questions.iter().enumerate() {
             let nodes = answers.remove(&format!("q{index}")).unwrap_or_default();
@@ -360,8 +368,11 @@ impl GithubIssues {
 
     /// Normalize a valid, distinct search result without fetching comments;
     /// conversations are hydrated together (§FS-001-forge-interface.8.3).
-    fn issue(found: &Value, key: String, role: Role) -> Issue {
+    /// The milestone's date is reported under the deadline `due` names, with
+    /// the milestone as the reason for it (§FS-001-forge-interface.1).
+    fn issue(found: &Value, key: String, role: Role, due: MilestoneDue) -> Issue {
         let url = found.get("url").and_then(Value::as_str).map(String::from);
+        let milestone = due.said(found);
         // Who holds it, read once: `assigned` is the same fact counted rather
         // than named (§FS-005-dispatch.31), and deriving it here is what keeps
         // the two from drifting apart on a later change to either read.
@@ -393,6 +404,9 @@ impl GithubIssues {
                 .and_then(Value::as_array)
                 .map(|nodes| nodes.iter().filter_map(dependency).collect()),
             messages: Vec::new(),
+            soft_deadline: milestone.soft,
+            hard_deadline: milestone.hard,
+            deadline_reason: milestone.reason,
         }
     }
 }
@@ -494,10 +508,28 @@ impl Provider for GithubIssues {
         command_exists("gh")
     }
 
+    fn fetch(&self, ctx: &ProviderContext) -> ProviderResult {
+        self.read(ctx, &mut Vec::new())
+    }
+
+    /// The answer, with what the forge would not give of it said at refresh
+    /// rather than failing the rest (§FS-022-deadlines.2.1).
+    fn fetch_histories(&self, ctx: &ProviderContext) -> Fetched {
+        let mut notes = Vec::new();
+        let answer = self.read(ctx, &mut notes).map_err(|err| err.0);
+        Fetched {
+            notes,
+            ..Fetched::whole(answer)
+        }
+    }
+}
+
+impl GithubIssues {
     /// Reuse open coverage for labels, retain closed-inclusive role questions,
     /// and deduplicate with author precedence (§FS-001-forge-interface.8.1)
     /// before hydrating distinct conversations (§FS-001-forge-interface.8.3).
-    fn fetch(&self, ctx: &ProviderContext) -> ProviderResult {
+    /// What the forge would not give of a row it gave is noted in `notes`.
+    fn read(&self, ctx: &ProviderContext, notes: &mut Vec<String>) -> ProviderResult {
         let login = github_login(ctx, self.config.host.as_deref())?;
         let mut issues: Vec<Issue> = Vec::new();
         let mut seen: HashMap<String, usize> = HashMap::new();
@@ -520,7 +552,7 @@ impl Provider for GithubIssues {
         if !self.config.open {
             questions.extend(self.config.labels.iter().map(|l| Question::Labelled(l)));
         }
-        for (question, nodes) in self.search(ctx, &questions)? {
+        for (question, nodes) in self.search(ctx, &questions, notes)? {
             for found in nodes {
                 let Some(number) = found.get("number").and_then(Value::as_u64) else {
                     continue;
@@ -540,7 +572,7 @@ impl Provider for GithubIssues {
                 }
                 let issue_index = issues.len();
                 seen.insert(key.clone(), issue_index);
-                issues.push(Self::issue(&found, key, role));
+                issues.push(Self::issue(&found, key, role, self.config.milestone_due));
                 if self.config.comments
                     && found
                         .pointer("/comments/totalCount")
@@ -659,11 +691,85 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: Vec::new(),
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let item = policy::issue_item("github-issues", "hub", &issue, policy::Unclaimed::Ignored);
         assert_eq!(item.id, "github-issues:earendil-works/pi#7951");
         assert!(item.is_finished());
         assert!(item.within_recent_window(Utc::now(), 7));
+    }
+
+    /// A milestone's due date is the hard deadline unless the block says
+    /// `soft` or `off` (§FS-001-forge-interface.1): asked for with the
+    /// milestone's title, reported under the deadline named with the
+    /// milestone as its reason, and with `off` neither asked for nor read,
+    /// whatever the row carries (§FS-022-deadlines.2.1).
+    #[test]
+    fn a_milestone_date_is_the_hard_deadline_unless_the_block_says_otherwise() {
+        let node = json!({
+            "number": 7,
+            "title": "Ship the release notes",
+            "repository": { "nameWithOwner": "acme/widget" },
+            "milestone": { "title": "v0.9", "dueOn": "2026-12-10T07:00:00Z" }
+        });
+        let due = |config: Value| {
+            GithubIssues::from_config(&config)
+                .map(|provider| provider.config.milestone_due)
+                .map_err(|err| err.0)
+        };
+        let read = |milestone_due| {
+            let issue = GithubIssues::issue(
+                &node,
+                "acme/widget#7".to_string(),
+                Role::Author,
+                milestone_due,
+            );
+            (
+                issue.soft_deadline,
+                issue.hard_deadline,
+                issue.deadline_reason,
+            )
+        };
+        let at = Some("2026-12-10T07:00:00Z".to_string());
+        let why = Some("milestone v0.9".to_string());
+
+        // Left out, it is the hard deadline, and the search asks for it.
+        let default = due(json!({ "provider": "github-issues" })).unwrap();
+        assert_eq!(default, MilestoneDue::Hard);
+        assert!(default
+            .selection(SEARCH_SELECTION)
+            .ends_with(" milestone{title dueOn}}"));
+        assert_eq!(read(default), (None, at.clone(), why.clone()));
+        let hard = due(json!({ "provider": "github-issues", "milestone_due": "hard" })).unwrap();
+        assert_eq!(hard, default);
+
+        let soft = due(json!({ "provider": "github-issues", "milestone_due": "soft" })).unwrap();
+        assert_eq!(read(soft), (at, None, why));
+
+        // Off: the selection is what it was before milestones were read, and
+        // a row that carries a milestone anyway states no deadline.
+        let off = due(json!({ "provider": "github-issues", "milestone_due": "off" })).unwrap();
+        assert_eq!(off.selection(SEARCH_SELECTION), SEARCH_SELECTION);
+        assert_eq!(read(off), (None, None, None));
+        // A row in a milestone with no date says nothing either.
+        let undated = GithubIssues::issue(
+            &json!({ "number": 7, "milestone": { "title": "someday", "dueOn": null } }),
+            "acme/widget#7".to_string(),
+            Role::Author,
+            hard,
+        );
+        assert_eq!(
+            (undated.hard_deadline, undated.deadline_reason),
+            (None, None)
+        );
+
+        // Any other word is refused when the block loads, naming the key.
+        let refused = due(json!({ "provider": "github-issues", "milestone_due": "firm" }))
+            .expect_err("only hard, soft and off are read");
+        assert!(refused.contains("`milestone_due` 'firm'"), "{refused}");
+        assert!(refused.contains(r#""hard", "soft", or "off""#), "{refused}");
     }
 
     /// The search that had no switch gets one, and it is on

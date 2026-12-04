@@ -58,6 +58,7 @@ case "${1:?subcommand}" in
         title: "Bump the parser",
         url: "https://forge.example/pr/303",
         updated_at: "2026-07-28T12:00:00Z",
+        hard_deadline: "2026-08-15",
         role: "author", state: "open", cited: false,
         threads: [
           { messages: [
@@ -104,6 +105,7 @@ case "${1:?subcommand}" in
         status: "In Progress",
         url: ("https://tracker.example/browse/" + .),
         updated_at: "2026-07-29T09:12:00Z",
+        soft_deadline: "2026-08-01T09:00:00+02:00",
         messages: [ { author: "Other Dev", text: "Reproduced on staging.",
                       when: "2026-07-28T10:00:00Z", mine: false } ]
       } ]'
@@ -120,6 +122,12 @@ fn extension_env(tmp: &Path) -> Vec<(String, String)> {
         (
             "XDG_STATE_HOME".to_string(),
             tmp.join("state").to_string_lossy().into_owned(),
+        ),
+        // The reader's own deadlines are kept as data, not state, and a
+        // refresh reads them (§FS-022-deadlines.5.1).
+        (
+            "XDG_DATA_HOME".to_string(),
+            tmp.join("data").to_string_lossy().into_owned(),
         ),
         (
             "EPHOR_STATUS_CONFIG".to_string(),
@@ -280,6 +288,21 @@ fn a_bash_extension_is_a_complete_forge_implementation() {
     assert_eq!(issue["title"], "ABC-42 Retry window is too narrow");
     assert_eq!(issue["state"], "in progress");
     assert_eq!(issue["needs_response"], true);
+
+    // A deadline the extension reported is carried as it wrote it, on a pull
+    // request and on an issue alike, and a matter it said none about carries
+    // neither key (§FS-001-forge-interface.1, §FS-022-deadlines.2.1).
+    assert_eq!(checklists["raw"]["hard_deadline"], "2026-08-15");
+    assert!(checklists["raw"].get("soft_deadline").is_none());
+    assert_eq!(issue["raw"]["soft_deadline"], "2026-08-01T09:00:00+02:00");
+    assert!(issue["raw"].get("hard_deadline").is_none());
+    for quiet in [authored, reviewing, ticked] {
+        assert!(
+            quiet["raw"].get("soft_deadline").is_none()
+                && quiet["raw"].get("hard_deadline").is_none(),
+            "{quiet:#?}"
+        );
+    }
 
     // The gate renders on the row like any other forge's.
     let mut cmd = ephor_cmd();

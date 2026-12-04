@@ -7,6 +7,7 @@ use chrono::Utc;
 use serde_json::Value;
 
 use crate::cli::{FailuresArgs, FeedArgs, MarkReadArgs, RefreshArgs, StatusArgs};
+use crate::deadline::Clock;
 use crate::error::{registry_error, EphorError, Result};
 use crate::feed::age;
 use crate::feed::cache::{self, ProjectFeed};
@@ -268,6 +269,11 @@ fn refresh_projects(
         for failure in &shared.failures {
             eprintln!("error: sources: {}", failure.describe());
         }
+        // What a shared source gave without all of it is said as a project's
+        // source says it (§FS-022-deadlines.2.1).
+        for note in &shared.notes {
+            eprintln!("note: sources: {note}");
+        }
         // Keep the public project/source-unit summary; the exit
         // independently counts actual contributions
         // (§FS-001-forge-interface.6.1).
@@ -286,6 +292,7 @@ fn refresh_projects(
                 .iter()
                 .map(|failure| failure.describe())
                 .collect::<Vec<_>>(),
+            "notes": shared.notes,
         });
         if narrowing.is_some() {
             reading["answers"] = serde_json::json!(shared.asked);
@@ -414,22 +421,25 @@ fn refetch(config: &StatusConfig, project: &str, ttl: u64) -> Result<ProjectFeed
         .ok_or_else(|| EphorError::Command(format!("Refresh produced no cache for '{project}'.")))
 }
 
+/// `4` under `--check` where a visible matter waits and is unread: it needs
+/// a response, or its hard deadline is near or passed and the reader has not
+/// put the crossing away (§FS-022-deadlines.4.2).
 fn check_exit(
     feeds: &[ProjectFeed],
     seen: &cache::Seen,
     check: bool,
     recent_days: u64,
+    clock: Clock,
 ) -> ExitCode {
     if !check {
         return ExitCode::SUCCESS;
     }
-    let now = Utc::now();
     // Work that aged out of Recent no longer awaits anyone.
     let pending = feeds.iter().any(|feed| {
         feed.items().any(|item| {
-            item.needs_response
-                && cache::is_unread(seen, &item)
-                && item.is_visible(now, recent_days)
+            (item.needs_response || item.pressing(clock))
+                && cache::is_unread_at(seen, &item, clock)
+                && item.is_visible(clock.now, recent_days)
         })
     });
     if pending {
@@ -466,6 +476,12 @@ pub fn status(args: &StatusArgs, scope: &Projects) -> Result<ExitCode> {
     };
 
     let recent_days = config.defaults.recent_days;
+    // What every row and the check judge a deadline against
+    // (§FS-022-deadlines.9).
+    let clock = Clock {
+        now: Utc::now(),
+        near: config.defaults.deadline_near,
+    };
     // A ceiling that is currently binding is said on the habitual command,
     // because otherwise a paused loop and an idle loop look identical
     // (§FS-015-spend-ceiling.10). Nothing at all when nothing binds, so the
@@ -488,23 +504,23 @@ pub fn status(args: &StatusArgs, scope: &Projects) -> Result<ExitCode> {
             }
         }
         println!("{}", serde_json::to_string_pretty(&reading).unwrap());
-        return Ok(check_exit(&feeds, &seen, args.check, recent_days));
+        return Ok(check_exit(&feeds, &seen, args.check, recent_days, clock));
     }
 
     if args.project.is_some() {
         let bound = age::bound(known_project(&config, &feeds[0].project)?);
         let age = age::age(Some(&feeds[0]), &bound);
-        render::render_project(&feeds[0], age, &seen, &style, recent_days);
+        render::render_project(&feeds[0], age, &seen, &style, recent_days, clock);
     } else {
         // Summary table across all configured projects.
-        let now = Utc::now();
+        let now = clock.now;
         println!(
             "{:<30}  {:>6}  {:>6}  {:>7}  {:>7}",
             "Project", "Items", "Unread", "Respond", "Failing"
         );
         for feed in &feeds {
             let (project, unread, needs, failing) =
-                render::render_summary_row(feed, &seen, recent_days);
+                render::render_summary_row(feed, &seen, recent_days, clock);
             let items = feed
                 .items()
                 .filter(|item| item.is_visible(now, recent_days))
@@ -541,7 +557,7 @@ pub fn status(args: &StatusArgs, scope: &Projects) -> Result<ExitCode> {
     for line in crate::work::spend::lines(&paused) {
         println!("{line}");
     }
-    Ok(check_exit(&feeds, &seen, args.check, recent_days))
+    Ok(check_exit(&feeds, &seen, args.check, recent_days, clock))
 }
 
 /// `ephor feed` — the flat stream across the watched projects
@@ -601,6 +617,10 @@ pub fn feed(args: &FeedArgs, scope: &Projects) -> Result<ExitCode> {
     }
 
     let now = Utc::now();
+    let clock = Clock {
+        now,
+        near: config.defaults.deadline_near,
+    };
     let recent_days = config.defaults.recent_days;
     let mut lines: Vec<(chrono::DateTime<Utc>, String, Value)> = Vec::new();
     for feed in &feeds {
@@ -610,7 +630,9 @@ pub fn feed(args: &FeedArgs, scope: &Projects) -> Result<ExitCode> {
                     continue;
                 }
             }
-            if args.unread && !cache::is_unread(&seen, &item) {
+            // A deadline crossing the reader has not put away is unread too
+            // (§FS-003-feed-categories.2).
+            if args.unread && !cache::is_unread_at(&seen, &item, clock) {
                 continue;
             }
             if !item.is_visible(now, recent_days) {
@@ -618,7 +640,7 @@ pub fn feed(args: &FeedArgs, scope: &Projects) -> Result<ExitCode> {
             }
             lines.push((
                 item.updated_at,
-                render::render_item_line(&item, feed, &seen, &style, true, now),
+                render::render_item_line(&item, feed, &seen, &style, true, clock),
                 serde_json::to_value(&item).unwrap(),
             ));
         }
@@ -896,7 +918,10 @@ fn named_gate(
             .map(String::as_str)
             .chain(std::iter::once(crate::feed::refresh::UNATTRIBUTED))
             .filter_map(|project| {
-                let feed = cache::load_feed(project).ok()??;
+                // Read as a refresh reads it: the lookup needs no deadline, so
+                // a store of the reader's that does not read stops no gate
+                // (§FS-022-deadlines.5.4).
+                let feed = cache::read_feed(project).ok()??;
                 let item = feed.items().find(|item| &item.id == id)?;
                 Some((project.to_string(), item))
             })
@@ -1108,6 +1133,12 @@ pub fn mark_read(args: &MarkReadArgs, scope: &Projects) -> Result<ExitCode> {
         }
     };
 
+    // Marking read puts away every deadline crossing that has fired by now,
+    // until the next one (§FS-022-deadlines.4.3).
+    let clock = Clock {
+        now: Utc::now(),
+        near: config.defaults.deadline_near,
+    };
     let mut marked = 0usize;
     let mut live_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     // A missing matter needs a complete reading before its mark can go
@@ -1125,7 +1156,12 @@ pub fn mark_read(args: &MarkReadArgs, scope: &Projects) -> Result<ExitCode> {
         let prints: std::collections::HashMap<String, cache::Mark> = feed
             .matters()
             .iter()
-            .map(|matter| (matter.key.as_str().to_string(), cache::Mark::of(matter)))
+            .map(|matter| {
+                (
+                    matter.key.as_str().to_string(),
+                    cache::Mark::of_at(matter, clock),
+                )
+            })
             .collect();
         for item in feed.items() {
             live_ids.insert(item.id.clone());

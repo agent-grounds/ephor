@@ -39,6 +39,7 @@ fn demo_at(at: DateTime<Utc>) -> (StatusConfig, Item) {
                 ..Default::default()
             },
         )]),
+        ..ProjectFeed::default()
     };
     cache::store_feed(&feed).unwrap();
     (config, item)

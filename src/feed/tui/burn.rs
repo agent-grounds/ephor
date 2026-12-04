@@ -272,7 +272,12 @@ impl super::App {
         let reading = self.ctx.burn(window, by);
         let page = Screen::Burn(BurnScreen::new(reading, window, by));
         let previous = std::mem::replace(&mut self.screen, page);
-        if !matches!(previous, Screen::Operations(_) | Screen::Monitors(_)) {
+        // The Timing page is one more page of the board's modal layer
+        // (§FS-022-deadlines.8).
+        if !matches!(
+            previous,
+            Screen::Operations(_) | Screen::Monitors(_) | Screen::Timing(_)
+        ) {
             self.saved = Some(previous);
         }
         self.burn_ticked_at = std::time::Instant::now();

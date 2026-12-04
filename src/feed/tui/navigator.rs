@@ -13,9 +13,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState};
 
 use crate::api::JobSubject;
+use crate::deadline::Clock;
 use crate::feed::cache::{self, Seen};
 use crate::feed::gate::Gate;
-use crate::feed::model::{Item, ItemKind, ItemRole};
+use crate::feed::model::{in_category, Item, ItemKind, ItemRole};
 use crate::feed::render::age;
 use crate::forest::{Staleness, Standing, Trail};
 
@@ -356,6 +357,7 @@ impl NavigatorState {
         let branches = ctx.branches(project).to_vec();
 
         let now = Utc::now();
+        let clock = ctx.clock(now);
         // Saved sends survive disappearance from a source's cached feed without
         // manufacturing source reports (§FS-011-command-line.4).
         let recovery = ctx.recovery_rows().unwrap_or_default();
@@ -367,7 +369,8 @@ impl NavigatorState {
                 // (§FS-003-feed-categories.2, §FS-005-dispatch.23).
                 .filter(|item| ctx.shows(item, now))
                 .filter(|item| section_filter(item))
-                .filter(|item| !ctx.unread_only || cache::is_unread(&ctx.seen, item))
+                // A crossing brings a read row back (§FS-022-deadlines.4.1).
+                .filter(|item| !ctx.unread_only || cache::is_unread_at(&ctx.seen, item, clock))
                 .chain(
                     recovery
                         .iter()
@@ -390,12 +393,8 @@ impl NavigatorState {
             if rows.is_empty() {
                 continue;
             }
-            rows.sort_by(|a, b| {
-                b.item
-                    .needs_response
-                    .cmp(&a.item.needs_response)
-                    .then(b.item.updated_at.cmp(&a.item.updated_at))
-            });
+            // What waits first, then what is due (§FS-003-feed-categories.6).
+            rows.sort_by(|a, b| in_category(&a.item, &b.item, clock));
             entries.push(Entry::Header(header));
 
             // Where each row was placed when the feeds were read: against the
@@ -473,11 +472,12 @@ impl NavigatorState {
         // a guess that lands wrong amends someone's matter silently
         // (§FS-008-attribution.4).
         let now = Utc::now();
+        let clock = ctx.clock(now);
         let mut orphans: Vec<Row> = ctx
             .unattributed
             .iter()
             .filter(|item| ctx.shows(item, now))
-            .filter(|item| !ctx.unread_only || cache::is_unread(&ctx.seen, item))
+            .filter(|item| !ctx.unread_only || cache::is_unread_at(&ctx.seen, item, clock))
             .cloned()
             .chain(
                 ctx.recovery_rows()
@@ -499,12 +499,7 @@ impl NavigatorState {
             })
             .collect();
         if !orphans.is_empty() {
-            orphans.sort_by(|a, b| {
-                b.item
-                    .needs_response
-                    .cmp(&a.item.needs_response)
-                    .then(b.item.updated_at.cmp(&a.item.updated_at))
-            });
+            orphans.sort_by(|a, b| in_category(&a.item, &b.item, clock));
             self.stream_entries.push(Entry::Org(
                 "Unattributed — no project claimed these".to_string(),
             ));
@@ -704,6 +699,11 @@ impl NavigatorState {
                     None => Action::None,
                 }
             }
+            // The deadline of the matter the row is about (§FS-022-deadlines.8.2).
+            KeyCode::Char('D') => match self.selected_item() {
+                Some(item) => Action::AskDeadline(item),
+                None => Action::None,
+            },
             // Sent from any matter row, taught or not, so a row it cannot
             // settle is refused with `ephor settle`'s own sentence
             // (§FS-011-command-line.4). Never `m`'s: the local mark stays local.
@@ -857,6 +857,7 @@ impl NavigatorState {
 
     pub fn draw(&mut self, ctx: &Ctx, frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
         let now = Utc::now();
+        let clock = ctx.clock(now);
         let seen = &ctx.seen;
         let summary_projects = self.mode == Mode::Projects;
         let entries = match self.mode {
@@ -952,7 +953,7 @@ impl NavigatorState {
                     ))
                 }
                 Entry::Item(row) => {
-                    let mut line = item_line(row, seen, now);
+                    let mut line = item_line(row, seen, clock);
                     line.spans.insert(0, Span::raw("        "));
                     ListItem::new(line)
                 }
@@ -1157,7 +1158,9 @@ fn work_line(line: &WorkLine, now: chrono::DateTime<Utc>) -> Line<'static> {
     Line::from(spans)
 }
 
-fn item_line(row: &Row, seen: &Seen, now: chrono::DateTime<Utc>) -> Line<'static> {
+/// One matter's row, as of `clock` (§FS-022-deadlines.9).
+fn item_line(row: &Row, seen: &Seen, clock: Clock) -> Line<'static> {
+    let now = clock.now;
     let Row {
         item,
         stale,
@@ -1169,12 +1172,14 @@ fn item_line(row: &Row, seen: &Seen, now: chrono::DateTime<Utc>) -> Line<'static
         settles: _,
     } = row;
     let (stale, checked_out) = (*stale, *checked_out);
-    let marker = if item.needs_response {
+    // A pressing deadline reads as waiting (§FS-022-deadlines.4.2), and a
+    // crossing as news (§FS-022-deadlines.4.1).
+    let marker = if item.needs_response || item.pressing(clock) {
         Span::styled(
             "! ",
             Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
         )
-    } else if cache::is_unread(seen, item) {
+    } else if cache::is_unread_at(seen, item, clock) {
         Span::styled("* ", Style::default().fg(Color::Yellow))
     } else {
         Span::raw("  ")
@@ -1200,6 +1205,19 @@ fn item_line(row: &Row, seen: &Seen, now: chrono::DateTime<Utc>) -> Line<'static
             format!("  {reason}"),
             Style::default().fg(Color::Yellow),
         ));
+    }
+    // Where its deadline stands, in the words `ephor feed` prints
+    // (§FS-022-deadlines.9); a finished matter has none (§FS-022-deadlines.1).
+    if let Some((standing, said)) = item
+        .standing(clock)
+        .and_then(|_| crate::deadline::phrase(&item.deadlines(), clock))
+    {
+        let tone = match standing {
+            _ if standing.pressing() => Color::Red,
+            crate::deadline::Standing::SoftPassed => Color::Yellow,
+            _ => Color::DarkGray,
+        };
+        spans.push(Span::styled(format!("  {said}"), Style::default().fg(tone)));
     }
     if let Some(state) = &item.state {
         spans.push(Span::styled(
@@ -1892,7 +1910,7 @@ mod tests {
         let Entry::Item(matter) = &entries[0] else {
             panic!("the matter leads")
         };
-        let line = text_of(&item_line(matter, &Seen::new(), Utc::now()));
+        let line = text_of(&item_line(matter, &Seen::new(), clock(Utc::now())));
         assert!(!line.contains("fix-gate"), "{line:?}");
 
         let Entry::Work(_, work) = &entries[1] else {
@@ -2213,13 +2231,253 @@ mod tests {
             { "author": "dana", "text": "", "attachments": [{ "name": "IMG_2041.jpg" }] }
         ] }] });
         matter.item.needs_response = true;
-        let line = text_of(&item_line(&matter, &Seen::new(), Utc::now()));
+        let line = text_of(&item_line(&matter, &Seen::new(), clock(Utc::now())));
         assert!(
             line.split_whitespace().any(|token| token == "📎1"),
             "{line:?}"
         );
         matter.item.needs_response = false;
-        let line = text_of(&item_line(&matter, &Seen::new(), Utc::now()));
+        let line = text_of(&item_line(&matter, &Seen::new(), clock(Utc::now())));
         assert!(!line.contains('📎'), "{line:?}");
+    }
+
+    /// The moment a row is judged at, with the site's default near.
+    fn clock(now: chrono::DateTime<Utc>) -> Clock {
+        Clock {
+            now,
+            near: chrono::TimeDelta::days(3),
+        }
+    }
+
+    /// A row whose deadlines in force are `deadline`, as the annotation
+    /// carries them (§FS-022-deadlines.9).
+    fn due(deadline: serde_json::Value) -> Row {
+        let Entry::Item(mut matter) = row("forge:widget/7") else {
+            unreachable!("the fixture is a row")
+        };
+        matter.item.state = Some("open".to_string());
+        matter.item.raw = json!({ "deadline": deadline });
+        matter
+    }
+
+    fn at(when: chrono::DateTime<Utc>, by: &str) -> serde_json::Value {
+        json!({ "at": when, "by": by })
+    }
+
+    /// §FS-022-deadlines.9, §FS-022-deadlines.4.2: a row with a standing
+    /// carries the phrase `ephor feed` prints, red where it is pressing,
+    /// yellow where its soft deadline passed and dim ahead; a pressing one is
+    /// marked as waiting, and a finished matter carries none.
+    #[test]
+    fn a_row_says_where_its_deadline_stands_and_a_pressing_one_waits() {
+        let now = Utc::now();
+        let seen = Seen::new();
+        let line = item_line(
+            &due(json!({ "hard": at(now - chrono::TimeDelta::hours(50), "source") })),
+            &seen,
+            clock(now),
+        );
+        let text = text_of(&line);
+        assert!(
+            text.starts_with("! "),
+            "pressing reads as waiting: {text:?}"
+        );
+        let phrase = line
+            .spans
+            .iter()
+            .find(|span| span.content.contains("deadline"))
+            .unwrap_or_else(|| panic!("{text:?}"));
+        assert_eq!(phrase.content, "  hard deadline passed 2d ago");
+        assert_eq!(phrase.style.fg, Some(Color::Red));
+
+        let near = item_line(
+            &due(json!({ "hard": at(now + chrono::TimeDelta::hours(30), "reader") })),
+            &seen,
+            clock(now),
+        );
+        assert!(text_of(&near).starts_with("! "), "{:?}", text_of(&near));
+        assert!(text_of(&near).contains("  hard deadline in 30h"));
+
+        for (deadline, said, tone) in [
+            (
+                json!({ "soft": at(now - chrono::TimeDelta::hours(3), "source") }),
+                "  soft deadline passed 3h ago",
+                Color::Yellow,
+            ),
+            (
+                json!({ "soft": at(now + chrono::TimeDelta::days(5) + chrono::TimeDelta::hours(1), "source") }),
+                "  soft deadline in 6d",
+                Color::DarkGray,
+            ),
+        ] {
+            let line = item_line(&due(deadline), &seen, clock(now));
+            let text = text_of(&line);
+            assert!(
+                text.starts_with("* "),
+                "not pressing, only unread: {text:?}"
+            );
+            let phrase = line
+                .spans
+                .iter()
+                .find(|span| span.content.contains("deadline"))
+                .unwrap_or_else(|| panic!("{text:?}"));
+            assert_eq!(phrase.content, said);
+            assert_eq!(phrase.style.fg, Some(tone));
+        }
+
+        let mut finished = due(json!({ "hard": at(now - chrono::TimeDelta::hours(50), "source") }));
+        finished.item.state = Some("closed".to_string());
+        let text = text_of(&item_line(&finished, &seen, clock(now)));
+        assert!(!text.contains("deadline"), "{text:?}");
+        assert!(!text.starts_with("! "), "{text:?}");
+    }
+
+    /// One `widget` matter the forge reports, as of `updated`, stating its
+    /// deadlines under `raw`'s keys (§FS-022-deadlines.2.1).
+    fn reported(
+        id: &str,
+        updated: chrono::DateTime<Utc>,
+        needs_response: bool,
+        raw: serde_json::Value,
+    ) -> crate::matter::Matter {
+        let Entry::Item(matter) = row(id) else {
+            unreachable!("the fixture is a row")
+        };
+        crate::matter::Matter::of_item(&Item {
+            state: Some("open".to_string()),
+            updated_at: updated,
+            needs_response,
+            raw,
+            ..matter.item
+        })
+    }
+
+    /// The fixture's session with one feed of `matters` and the site's near.
+    fn watching(root: &std::path::Path, matters: Vec<crate::matter::Matter>) -> Ctx {
+        let mut ctx = super::super::tests::ctx_with_branch(root, None);
+        ctx.near = chrono::TimeDelta::days(3);
+        ctx.feeds.push(cache::ProjectFeed {
+            project: "widget".to_string(),
+            model: cache::MODEL,
+            providers: std::collections::BTreeMap::from([(
+                "github-prs".to_string(),
+                cache::ProviderSlot {
+                    ok: true,
+                    matters,
+                    ..Default::default()
+                },
+            )]),
+            ..Default::default()
+        });
+        ctx
+    }
+
+    fn listed(navigator: &NavigatorState, ctx: &Ctx) -> Vec<String> {
+        navigator
+            .type_section_entries(ctx, "widget")
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Item(row) => Some(row.item.id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// §FS-003-feed-categories.6: inside a category what waits comes first —
+    /// a pressing deadline, then a response owed — then what is due, then the
+    /// newest.
+    #[test]
+    fn inside_a_category_what_waits_comes_first_then_what_is_due() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let hours = chrono::TimeDelta::hours;
+        let stated = |key: &str, at: chrono::DateTime<Utc>| json!({ key: at.to_rfc3339() });
+        let mut ctx = watching(
+            tmp.path(),
+            vec![
+                reported("pr:newest", now, false, json!({})),
+                reported(
+                    "pr:ahead",
+                    now - hours(1),
+                    false,
+                    stated("soft_deadline", now + hours(120)),
+                ),
+                reported("pr:answer", now - hours(3), true, json!({})),
+                reported(
+                    "pr:near",
+                    now - hours(4),
+                    false,
+                    stated("hard_deadline", now + hours(30)),
+                ),
+                reported(
+                    "pr:soft",
+                    now - hours(48),
+                    false,
+                    stated("soft_deadline", now - hours(2)),
+                ),
+            ],
+        );
+        ctx.unread_only = false;
+        assert_eq!(
+            listed(&NavigatorState::new(), &ctx),
+            ["pr:near", "pr:answer", "pr:soft", "pr:newest", "pr:ahead"]
+        );
+    }
+
+    /// §FS-022-deadlines.4.1, §FS-022-deadlines.4.3: a matter read before its
+    /// soft deadline passed is back under the unread filter once it has, and
+    /// putting the crossing away takes it off again.
+    #[test]
+    fn a_crossing_brings_a_read_row_back_under_the_unread_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let passed = json!({ "soft_deadline": (now - chrono::TimeDelta::hours(2)).to_rfc3339() });
+        let mut ctx = watching(
+            tmp.path(),
+            vec![reported(
+                "pr:due",
+                now - chrono::TimeDelta::days(2),
+                false,
+                passed,
+            )],
+        );
+        assert!(ctx.unread_only);
+        let navigator = NavigatorState::new();
+        assert_eq!(listed(&navigator, &ctx), ["pr:due"], "never read");
+
+        let matter = ctx.feeds[0].matters().remove(0);
+        ctx.seen
+            .insert("pr:due".to_string(), cache::Mark::of(&matter));
+        assert_eq!(
+            listed(&navigator, &ctx),
+            ["pr:due"],
+            "read before the crossing: back"
+        );
+        ctx.seen.insert(
+            "pr:due".to_string(),
+            cache::Mark::of_at(&matter, ctx.clock(Utc::now())),
+        );
+        assert!(listed(&navigator, &ctx).is_empty(), "the crossing put away");
+    }
+
+    /// §FS-022-deadlines.8.2: `D` on a matter row asks for its deadline; on a
+    /// header it asks nothing.
+    #[test]
+    fn d_on_a_matter_row_asks_for_its_deadline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = super::super::tests::ctx_with_branch(tmp.path(), None);
+        let mut navigator = NavigatorState::new();
+        navigator.mode = Mode::Detail;
+        navigator.detail_entries = vec![Entry::Header("My Pull Requests"), row("pr:1")];
+        navigator.detail_state = on(&navigator.detail_entries, 1);
+        match navigator.handle_key(&ctx, KeyCode::Char('D')) {
+            Action::AskDeadline(item) => assert_eq!(item.id, "pr:1"),
+            _ => panic!("D asks about the matter under the cursor"),
+        }
+        navigator.detail_state.select(Some(0));
+        assert!(matches!(
+            navigator.handle_key(&ctx, KeyCode::Char('D')),
+            Action::None
+        ));
     }
 }

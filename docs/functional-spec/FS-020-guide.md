@@ -72,10 +72,16 @@ runtime named:
 - how an entry becomes the **proposal** for a kind of matter: an action entry
   naming a workflow, or a recipe, whose selector in the site configuration
   accepts the matter, the first such entry in menu order, and the runtime's
-  `triage` workflow where none does ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal)); and
+  `triage` workflow where none does ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal));
+- how a source states a matter's **deadlines**: `soft_deadline` and
+  `hard_deadline`, each an RFC 3339 instant or a bare `YYYY-MM-DD`, the end of
+  that day in UTC, where a task, a status command and a forge write them, the
+  keys that say why, that a milestone's due date is the hard one, and that a
+  deadline starts no work unless a recipe asks
+  ([§FS-022-deadlines.2.1](FS-022-deadlines.md#21-a-source-states-it-under-two-keys), [§FS-022-deadlines.4.5](FS-022-deadlines.md#45-nothing-runs-because-a-deadline-came)); and
 - the commands that show and make each move: `ephor actions --item`,
-  `ephor waiting`, `ephor work process --item … --dry-run` and
-  `ephor work dismiss`.
+  `ephor waiting`, `ephor work process --item … --dry-run`,
+  `ephor work dismiss` and `ephor timing`.
 
 ## 4. `--json`: the topics, the text, and the runtime's own schemas
 

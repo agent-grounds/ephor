@@ -172,6 +172,10 @@ pub fn honoured(command: &Command) -> (String, Honours) {
         }
         // Reads the monitors of a set of watched projects (§FS-021-monitors.21.1).
         Command::Monitors(_) => said("monitors", Honours::Watched),
+        // What is due across a set of watched projects (§FS-022-deadlines.6).
+        Command::Timing(_) => said("timing", Honours::Watched),
+        // One matter, named by its feed id (§FS-011-command-line.14).
+        Command::Deadline(_) => said("deadline", Honours::Nothing),
         Command::Thread(_) => said("thread", Honours::Nothing),
         Command::React(_) => said("react", Honours::Nothing),
         Command::Tick(_) => said("tick", Honours::Nothing),
@@ -319,6 +323,11 @@ pub fn sweeps(command: &Command, scope: &Scope) -> Sweeps {
         | Command::Burn(_)
         // Reads the monitors' store and writes nothing (§FS-021-monitors.21.1).
         | Command::Monitors(_)
+        // `timing` reads; `deadline` writes the reader's own word about the
+        // one matter it names, never a project's work root
+        // (§FS-022-deadlines.7).
+        | Command::Timing(_)
+        | Command::Deadline(_)
         | Command::Tui(_) => Sweeps::Nothing,
     }
 }
@@ -716,7 +725,14 @@ fn annotate(mut command: clap::Command, path: &[String]) -> clap::Command {
             let sub = if notes.is_empty() {
                 sub
             } else {
-                sub.after_help(notes.join("\n\n"))
+                // Added after what the page already says, `deadline`'s forms
+                // of a `<WHEN>` (§FS-022-deadlines.7), never in its place.
+                let own = sub.get_after_help().map(|own| own.to_string());
+                let notes = notes.join("\n\n");
+                sub.after_help(match own {
+                    Some(own) => format!("{own}\n\n{notes}"),
+                    None => notes,
+                })
             };
             annotate(sub, &path)
         });
@@ -741,6 +757,21 @@ fn refusals_on(page: &clap::Command, path: &[String]) -> Vec<String> {
         } else if let Some(long) = arg.get_long() {
             argv.push(format!("--{long}"));
             argv.push(value);
+        }
+    }
+    // A group one of whose flags must be given, `deadline`'s `--soft` and
+    // `--hard`, is given its first, or the page would parse as nothing and
+    // say nothing of what it refuses (§FS-022-deadlines.7).
+    for group in page.get_groups().filter(|group| group.is_required_set()) {
+        let first = group
+            .get_args()
+            .next()
+            .and_then(|id| page.get_arguments().find(|arg| arg.get_id() == id));
+        if let Some(long) = first.and_then(|arg| arg.get_long()) {
+            argv.push(format!("--{long}"));
+            if first.is_some_and(|arg| arg.get_action().takes_values()) {
+                argv.extend(first.map(some_value));
+            }
         }
     }
     let Some((verb, honours, sweeps)) = classified(&argv) else {
@@ -1340,6 +1371,42 @@ mod tests {
     /// global: clap propagates a subcommand's value up to the global arg of
     /// the same name, so ephor could not have told `mark-read --all` from a
     /// global `--all` it was supposed to refuse.
+    /// §FS-011-command-line.9.1: what a page says of the flags its verb
+    /// refuses is added to what the page already says after its options, as
+    /// `deadline`'s forms of a `<WHEN>` (§FS-022-deadlines.7), and never put
+    /// in its place, on every page at every depth.
+    #[test]
+    fn a_page_keeps_its_own_after_help() {
+        use clap::CommandFactory;
+        fn walk(plain: &clap::Command, annotated: &clap::Command, seen: &mut usize) {
+            if let Some(own) = plain.get_after_help() {
+                *seen += 1;
+                let said = annotated
+                    .get_after_help()
+                    .map(|said| said.to_string())
+                    .unwrap_or_default();
+                assert!(
+                    said.starts_with(&own.to_string()),
+                    "{} lost its own after-help:\n{said}",
+                    plain.get_name()
+                );
+            }
+            for sub in plain.get_subcommands() {
+                let twin = annotated
+                    .find_subcommand(sub.get_name())
+                    .expect("the same page");
+                walk(sub, twin, seen);
+            }
+        }
+        let mut seen = 0;
+        walk(
+            &Cli::command(),
+            &help_says_what_it_refuses(Cli::command()),
+            &mut seen,
+        );
+        assert!(seen > 0, "no page says anything after its options");
+    }
+
     #[test]
     fn each_verbs_all_is_that_verbs_own() {
         match &cli(&["mark-read", "--all"]).command {

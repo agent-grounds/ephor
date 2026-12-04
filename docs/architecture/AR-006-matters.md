@@ -24,7 +24,19 @@ fact belongs to every matter whatever reported it, it belongs on the model and
 this rule is not the way in. The reserved set is `assignees` and `labels`
 ([§FS-005-dispatch.31](../functional-spec/FS-005-dispatch.md#31-a-selector-can-ask-who-holds-a-matter-and-what-it-is-labelled)), and `meta`, the bounded map of what one source said
 about one matter under keys that source chose
-([§FS-005-dispatch.31.1](../functional-spec/FS-005-dispatch.md#311-and-it-can-ask-what-the-matters-own-source-said-about-it), [§FS-005-dispatch.8](../functional-spec/FS-005-dispatch.md#8-the-ticket-carries-the-item-as-data-not-only-as-prose)). A key no source reported is
+([§FS-005-dispatch.31.1](../functional-spec/FS-005-dispatch.md#311-and-it-can-ask-what-the-matters-own-source-said-about-it), [§FS-005-dispatch.8](../functional-spec/FS-005-dispatch.md#8-the-ticket-carries-the-item-as-data-not-only-as-prose)), and `soft_deadline` and `hard_deadline`,
+the times by which the source says this matter should and must be done
+([§FS-022-deadlines.2.1](../functional-spec/FS-022-deadlines.md#21-a-source-states-it-under-two-keys)). Those two pass the test as the others did: a due date
+is a fact of one issue or task, a selector, a brief, a program's environment and
+the timing reading each name it ([§FS-005-dispatch.31.3](../functional-spec/FS-005-dispatch.md#313-and-it-can-ask-how-close-the-matters-deadline-is),
+[§FS-005-dispatch.8.2](../functional-spec/FS-005-dispatch.md#82-the-deadline-in-force-is-carried-too), [§FS-022-deadlines.6](../functional-spec/FS-022-deadlines.md#6-the-timing-reading)), and only some sources say it, so no
+type grows a field. Beside them go `soft_deadline_reason` and
+`hard_deadline_reason`, the source's few words on why it states each, such as
+the milestone a forge's date came from: a fact of the one deadline, which the
+timing reading repeats, and so as short as the deadline itself. The adapter
+that reads the date fills it, and no surface knows what a milestone is. The deadline the *reader* sets is not a source's fact at all
+and is not reserved here; it is kept beside the matter
+([§AR-006-matters.4](AR-006-matters.md#4-the-cache-is-a-cache)). A key no source reported is
 **absent rather than empty**, which is the distinction every reader of a
 reserved key is built on and what a selector refuses on
 ([§FS-005-dispatch.31](../functional-spec/FS-005-dispatch.md#31-a-selector-can-ask-who-holds-a-matter-and-what-it-is-labelled)).
@@ -63,6 +75,18 @@ reserved key is built on and what a selector refuses on
   is ephor's own annotation, like `awaits` and `unanswered`: no source's word,
   and not one of the reserved keys the lead's test admits, so no source fills
   it and no selector names it.
+
+  `deadline` is ephor's annotation of what is in force: per deadline, the time
+  and whether the source or the reader said it ([§FS-022-deadlines.9](../functional-spec/FS-022-deadlines.md#9-where-else-a-deadline-shows)). The
+  project's feed carries the reader's entries for its matters, attached when
+  the feed is loaded and never stored, and the reading that merges and links the
+  matters writes `deadline` last, after stripping any key a report carried under
+  that name ([§FS-022-deadlines.2.1](../functional-spec/FS-022-deadlines.md#21-a-source-states-it-under-two-keys)). It is therefore written at every reading
+  and never cached, and it is in neither fingerprint, so a crossing reopens no
+  work ([§FS-022-deadlines.4.4](../functional-spec/FS-022-deadlines.md#44-a-crossing-is-not-movement)). Where reports of one subject merge, the earlier
+  of their readable `soft_deadline`, and of their `hard_deadline`, stands
+  ([§FS-022-deadlines.2.5](../functional-spec/FS-022-deadlines.md#25-where-several-reports-are-one-matter-the-earlier-time-stands)), and each deadline's reason comes from the report whose
+  time stood, or is dropped where that report gave none.
 - `Channel { id, capabilities }` — react, tick, reply
   ([§FS-007-matters.4](../functional-spec/FS-007-matters.md#4-a-channel-says-what-it-can-do)).
 - `Event { kind, time, payload }` — gate counts per repository, state
@@ -94,6 +118,17 @@ refreshes and nothing else is derived from it that cannot be re-fetched.
 Model changes rebuild it; `seen` state (read, done) is the one part carried
 across rebuilds, keyed by matter key, because it is the reader's and not
 the world's.
+
+The reader keeps two stores, and a refresh reads neither. `seen`, under the
+state directory, records what was read and which deadline crossings were put
+away with it ([§FS-022-deadlines.4.3](../functional-spec/FS-022-deadlines.md#43-putting-it-away-lasts-until-the-next-crossing)); losing it re-shows rows. The deadlines
+the reader set are under the data directory, because they are the only copy
+([§FS-022-deadlines.5.1](../functional-spec/FS-022-deadlines.md#51-in-the-data-directory-because-they-are-the-only-copy)): keyed by project and then by matter key, since two
+projects may report one id and each keeps its own word, each entry carrying the subject
+it was written for, so it follows a row whose key changes
+([§FS-022-deadlines.5.2](../functional-spec/FS-022-deadlines.md#52-an-entry-follows-its-matter-when-the-rows-key-changes)). Loading a project's feed attaches that project's
+entries; a refresh reads and writes the feed without them, so a store that does
+not read stops every reading and never a refresh ([§FS-022-deadlines.5.4](../functional-spec/FS-022-deadlines.md#54-a-store-that-does-not-read-stops-the-reading-and-names-the-file)).
 
 A project's cache holds, per source, the **histories** of
 [§FS-001-forge-interface.6.1](../functional-spec/FS-001-forge-interface.md#61-every-contribution-to-one-provider-answer-counts): for each one its reports, `asked_at`,

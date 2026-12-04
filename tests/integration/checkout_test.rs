@@ -166,6 +166,7 @@ fn stub_runner(tmp: &Path) {
 fn ephor(tmp: &Path) -> assert_cmd::Command {
     let mut cmd = ephor_cmd();
     cmd.env("XDG_STATE_HOME", tmp.join("state"));
+    cmd.env("XDG_DATA_HOME", tmp.join("data"));
     cmd.env("EPHOR_STATUS_CONFIG", tmp.join("status.json"));
     cmd.env("EPHOR_REGISTRY", tmp.join("workspaces.json"));
     // The fixture's own bin first, so a runner answers exactly when a test put

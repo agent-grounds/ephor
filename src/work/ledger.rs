@@ -978,6 +978,45 @@ mod tests {
             ["prerequisites closed — was blocked by acme/widget#9"]
         );
     }
+
+    /// A deadline is not part of the fingerprint: a matter whose deadline was
+    /// stated, moved or crossed since its work was laid has the same snapshot,
+    /// so sync reopens nothing and a dismissal still stands
+    /// (§FS-022-deadlines.4.4).
+    #[test]
+    fn a_deadline_and_its_crossing_are_not_movement() {
+        let quiet = item(gate(1, false), "open", 10);
+        let mut due = quiet.clone();
+        due.raw[crate::deadline::HARD] = json!("2026-12-01");
+        due.raw[crate::deadline::IN_FORCE] = json!({
+            "hard": { "at": "2026-12-01T23:59:59Z", "by": "source" },
+            "soft": { "at": "2026-11-28T09:00:00Z", "by": "reader" }
+        });
+        assert_eq!(Snapshot::of(&quiet), Snapshot::of(&due));
+        assert!(serde_json::to_value(Snapshot::of(&due))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|key| !key.contains("deadline")));
+
+        let entry: Entry = serde_json::from_value(json!({
+            "project": "widget", "title": "t", "root": "/w/panta", "plan_id": "p",
+            "plan": "/w/panta/p.rhei.md",
+            "dispatches": [{ "ticket": "fix-1", "recipe": "fix", "at": Utc::now(),
+                             "snapshot": Snapshot::of(&quiet) }]
+        }))
+        .unwrap();
+        assert!(entry.changes_since(&due).is_empty());
+        let dismissal = Dismissal {
+            project: "widget".to_string(),
+            title: quiet.title.clone(),
+            reason: "not ours".to_string(),
+            at: Utc::now(),
+            snapshot: Snapshot::of(&quiet),
+        };
+        assert!(dismissal.stands(&due));
+    }
 }
 
 #[cfg(test)]

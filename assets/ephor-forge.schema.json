@@ -119,7 +119,10 @@
           "description": "Omitted entirely where the gate has no jobs and no verdict."
         },
         "assignees": { "type": "array", "items": { "type": "string" }, "description": "The logins holding this pull request, where the forge names them (FS-005-dispatch.31). Omit it where the forge does not report assignment: an omitted list and an empty one mean different things, and a selector asking about it refuses on the omission." },
-        "labels": { "type": "array", "items": { "type": "string" }, "description": "The labels the forge carries on this pull request (FS-005-dispatch.31). Omit it where the forge has no notion of labels, for the reason 'assignees' is omitted." }
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "The labels the forge carries on this pull request (FS-005-dispatch.31). Omit it where the forge has no notion of labels, for the reason 'assignees' is omitted." },
+        "soft_deadline": { "type": "string", "description": "The time by which the forge says this work should be done: an RFC 3339 instant with its offset, or a bare date 'YYYY-MM-DD', which is the end of that day in UTC (FS-001-forge-interface.1, FS-022-deadlines.2.1). Omit it where the forge keeps no such date: omitted is silence, not a statement that there is none. A value that does not read as a time is dropped, and the pull request is not." },
+        "hard_deadline": { "type": "string", "description": "The time by which the forge says this work must be done, written and read as 'soft_deadline' is (FS-022-deadlines.2.1)." },
+        "deadline_reason": { "type": "string", "description": "Why the forge states the deadlines it does, in a few words the timing reading repeats after the row while a deadline of the forge's is in force: what the date came from, such as 'milestone v0.9' for the milestone the pull request sits in (FS-022-deadlines.2.1). It is the reason of every deadline given here, and of none where none is. Omit it where there is no reason to give." }
       }
     },
     "reason": {
@@ -167,7 +170,10 @@
           "type": "array",
           "items": { "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/message" },
           "description": "The comment tail, most recent last; bounded by the implementation."
-        }
+        },
+        "soft_deadline": { "type": "string", "description": "The time by which the tracker says this issue should be done: an RFC 3339 instant with its offset, or a bare date 'YYYY-MM-DD', which is the end of that day in UTC (FS-001-forge-interface.1, FS-022-deadlines.2.1). Omit it where the tracker keeps no such date: omitted is silence, not a statement that there is none. A value that does not read as a time is dropped, and the issue is not." },
+        "hard_deadline": { "type": "string", "description": "The time by which the tracker says this issue must be done, written and read as 'soft_deadline' is (FS-022-deadlines.2.1)." },
+        "deadline_reason": { "type": "string", "description": "Why the tracker states the deadlines it does, in a few words the timing reading repeats after the row while a deadline of the tracker's is in force: what the date came from, such as 'milestone v0.9' for the milestone the issue sits in (FS-022-deadlines.2.1). It is the reason of every deadline given here, and of none where none is. Omit it where there is no reason to give." }
       }
     },
     "issue_dependency": {

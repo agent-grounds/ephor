@@ -49,6 +49,8 @@ pub const SHAPES: &[(&str, &str)] = &[
     ("burn", "burn"),
     ("monitors", "monitors"),
     ("monitors show", "monitor"),
+    ("timing", "timing"),
+    ("deadline", "outcome"),
     ("operations attach", "outcome"),
     ("thread", "thread"),
     ("react", "outcome"),
@@ -97,7 +99,7 @@ pub const SHAPES: &[(&str, &str)] = &[
 /// Every shape this API publishes, by the name the schema files it under. The
 /// tests below hold it to the document in both directions, so it is a
 /// spelling of the document rather than a second list to keep true.
-pub const NAMES: [&str; 46] = [
+pub const NAMES: [&str; 47] = [
     "actions",
     "branches",
     "operations",
@@ -106,6 +108,7 @@ pub const NAMES: [&str; 46] = [
     "burn",
     "monitors",
     "monitor",
+    "timing",
     "thread",
     "work",
     "outcome",

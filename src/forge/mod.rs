@@ -427,6 +427,21 @@ pub struct PullRequest {
     /// reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<Vec<String>>,
+    /// The time by which the forge says this work should be done, as the
+    /// forge wrote it: an RFC 3339 instant or a bare date
+    /// (§FS-001-forge-interface.1, §FS-022-deadlines.2.1). `None` is a forge
+    /// that keeps no such date, which is silence rather than "it has none".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_deadline: Option<String>,
+    /// The time by which it must be done, read the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_deadline: Option<String>,
+    /// Why the forge states the deadlines it does, in a few words the timing
+    /// reading repeats after the row: what the date came from, such as the
+    /// milestone the work sits in (§FS-001-forge-interface.1,
+    /// §FS-022-deadlines.2.1). `None` where it gives no reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -470,6 +485,21 @@ pub struct Issue {
     pub blocked_by: Option<Vec<IssueDependency>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Message>,
+    /// The time by which the forge says this issue should be done, as the
+    /// forge wrote it: an RFC 3339 instant or a bare date
+    /// (§FS-001-forge-interface.1, §FS-022-deadlines.2.1). `None` is a forge
+    /// that keeps no such date, which is silence rather than "it has none".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_deadline: Option<String>,
+    /// The time by which it must be done, read the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_deadline: Option<String>,
+    /// Why the forge states the deadlines it does, in a few words the timing
+    /// reading repeats after the row: what the date came from, such as the
+    /// milestone the work sits in (§FS-001-forge-interface.1,
+    /// §FS-022-deadlines.2.1). `None` where it gives no reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_reason: Option<String>,
 }
 
 /// One issue another issue is blocked by (§FS-001-forge-interface.1).

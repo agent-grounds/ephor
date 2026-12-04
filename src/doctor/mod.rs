@@ -13,6 +13,7 @@
 //! unreachable split. A second opinion here would drift from the one the menu
 //! refuses with, and a reader holding two answers has none.
 
+mod deadlines;
 mod monitors;
 mod scratch;
 
@@ -693,11 +694,17 @@ fn site(args: &DoctorArgs, style: &Style, say: &Narrator) -> Result<(Health, Opt
     let mut notes = crate::registry::fallback_claims_over_nothing(&registry_doc, &config);
     notes.extend(overdue);
     notes.extend(monitors::store_note());
+    // How many deadlines the reader keeps and where, or the store's own
+    // refusal, which stops every reading but not this one (§FS-010-doctor.3).
+    notes.push(deadlines::store_note());
     say.pass("reading each project's ladder …");
 
     let mut rows = Vec::new();
     for project in projects {
-        let feed = crate::feed::cache::load_feed(&project)?;
+        // The cache as the refresh left it, without the reader's deadlines: a
+        // ladder needs none of them, and a store that does not read is said
+        // above rather than ending the run (§FS-022-deadlines.5.4).
+        let feed = crate::feed::cache::read_feed(&project)?;
         rows.push(diagnose(&registry_doc, &config, &project, feed.as_ref()));
     }
     let roster = crate::work::runtime::roster::roster(&config.work, None);

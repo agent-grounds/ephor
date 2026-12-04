@@ -131,6 +131,8 @@ ephor status                                # summary table per project
 ephor status widget [--refresh|--cached] [--max-age SECS] [--json] [--check]
 ephor feed [--project P] [--unread] [--kind pr|ci|message|status] [--json]
 ephor mark-read widget | mark-read --all | mark-read --id ITEM_ID
+ephor timing [PROJECT] [--all] [--check] [--json]   # what is due, in time order
+ephor deadline ID [--soft WHEN] [--hard WHEN]       # set, set aside or clear a deadline
 ```
 
 The TUI is supported over SSH. Automatic browser and GUI-window opening stays
@@ -147,8 +149,14 @@ working; deliberate forwarding is available through explicit bindings. See
   `messages`), so a ticket registered a moment ago is one `issues` call away.
   A project is as old as the oldest of its own sources' answers, so a
   narrowed refresh leaves the rest reading exactly as old as they are.
-- `ephor status --check` exits 4 when unread needs-response items exist
-  (usable from shell prompts).
+- A matter may carry a soft and a hard deadline, stated by its source as
+  `soft_deadline` / `hard_deadline` or set by you with `ephor deadline`, and
+  your word stands over the source's; one that passes, or a hard one that
+  comes near, brings the matter back unread and starts no work unless a recipe
+  asks ([docs/manual.md §15](docs/manual.md#15-time--what-is-due-and-by-when)).
+- `ephor status --check` exits 4 when unread needs-response items, or unread
+  matters whose hard deadline is near or passed, exist (usable from shell
+  prompts).
 - Exit codes: 0 ok, 2 config/registry error, 3 all providers failed, 4 check.
 
 ### Inbox TUI

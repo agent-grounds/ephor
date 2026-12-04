@@ -39,6 +39,7 @@ pub(super) fn stored(project: &str, title: &str, fetched: DateTime<Utc>) -> Proj
                 ..Default::default()
             },
         )]),
+        ..ProjectFeed::default()
     };
     cache::store_feed(&feed).unwrap();
     feed
@@ -102,6 +103,7 @@ pub(super) fn isolated(name: &str) -> bool {
             .env("EPHOR_244_UNIT_CHILD", "1")
             .env("HOME", root.path())
             .env("XDG_STATE_HOME", root.path().join("state"))
+            .env("XDG_DATA_HOME", root.path().join("data"))
             .env("XDG_CONFIG_HOME", root.path().join("config"))
             .env("EPHOR_REGISTRY", root.path().join("registry.json"))
             .current_dir(root.path())

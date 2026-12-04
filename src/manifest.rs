@@ -499,6 +499,46 @@ mod tests {
         assert!(err.to_string().contains("manifest schema"), "{err}");
     }
 
+    /// An offer asks how close the matter's deadline is as a recipe does
+    /// (§FS-005-dispatch.31.3), and the published schema holds the field to
+    /// the rule ephor reads it by: a closed map naming soft, hard or both,
+    /// each a length (§FS-006-project-interface.11).
+    #[test]
+    fn an_offer_asks_about_the_deadline_as_a_recipe_does() {
+        let manifest = parse(
+            r#"{"actions": [{"id": "due", "description": "what is due",
+                             "command": "echo due",
+                             "when": {"kinds": ["issue"],
+                                      "deadline": {"hard": "3d", "soft": "0h"}}}]}"#,
+            "ephor.json",
+        )
+        .expect("a deadline ask is a valid manifest");
+        let ask = manifest.offers[0]
+            .when
+            .deadline
+            .clone()
+            .expect("the offer asks about the deadline");
+        assert_eq!(ask.hard.as_deref(), Some("3d"));
+        assert_eq!(ask.soft.as_deref(), Some("0h"));
+
+        for when in [
+            r#"{"deadline": {}}"#,
+            r#"{"deadline": {"hard": "3 days"}}"#,
+            r#"{"deadline": {"firm": "3d"}}"#,
+            r#"{"deadline": "3d"}"#,
+        ] {
+            let err = parse(
+                &format!(
+                    r#"{{"actions": [{{"id": "x", "description": "d", "command": "c",
+                                     "when": {when}}}]}}"#
+                ),
+                "ephor.json",
+            )
+            .expect_err(when);
+            assert!(err.to_string().contains("manifest schema"), "{when}: {err}");
+        }
+    }
+
     /// A project's own offer that lays a workflow down may say the work needs
     /// nobody to start it, and an offer that runs a command may not — there
     /// is no run to start (§FS-005-dispatch.28). The schema says it too, so a

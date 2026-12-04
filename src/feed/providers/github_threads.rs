@@ -11,8 +11,10 @@ use serde_json::{json, Value};
 
 use crate::feed::model::{Item, ItemKind};
 use crate::feed::provider::{
-    command_exists, run_json, Provider, ProviderContext, ProviderError, ProviderResult,
+    command_exists, run_json, run_said, Fetched, Provider, ProviderContext, ProviderError,
+    ProviderResult,
 };
+use crate::feed::providers::github::MilestoneDue;
 use crate::feed::providers::{gh_command, github_login, parse_config, parse_github_time};
 
 #[derive(Debug, Deserialize)]
@@ -21,9 +23,19 @@ struct Config {
     #[allow(dead_code)]
     provider: String,
     repos: Vec<String>,
+    /// Which deadline the due date of the milestone a pull request sits in
+    /// is, as on `github-prs`: `"hard"`, the default, `"soft"`, or `"off"`
+    /// for none, and then no milestone is asked for
+    /// (§FS-001-forge-interface.1).
+    #[serde(default)]
+    milestone_due: MilestoneDue,
     #[serde(default)]
     host: Option<String>,
 }
+
+/// What the listing asks of each pull request: the url too, now that the
+/// report is of the pull request, since the row has to be openable.
+const LISTED: &str = "number,title,url";
 
 pub struct GithubThreads {
     config: Config,
@@ -52,6 +64,58 @@ impl Provider for GithubThreads {
     }
 
     fn fetch(&self, ctx: &ProviderContext) -> ProviderResult {
+        self.read(ctx, &mut Vec::new())
+    }
+
+    /// The answer, with what the forge would not give of it said at refresh
+    /// rather than failing the rest (§FS-022-deadlines.2.1).
+    fn fetch_histories(&self, ctx: &ProviderContext) -> Fetched {
+        let mut notes = Vec::new();
+        let answer = self.read(ctx, &mut notes).map_err(|err| err.0);
+        Fetched {
+            notes,
+            ..Fetched::whole(answer)
+        }
+    }
+}
+
+impl GithubThreads {
+    /// The reader's open pull requests in `repo`, each with what the listing
+    /// asks of it. A listing refused over the milestone alone is asked again
+    /// without it, and noted: the pull requests are still the reader's, and
+    /// they state no deadline from a milestone (§FS-022-deadlines.2.1).
+    fn list(
+        &self,
+        ctx: &ProviderContext,
+        repo: &str,
+        notes: &mut Vec<String>,
+    ) -> Result<Value, ProviderError> {
+        let ask = |fields: &str| {
+            let mut list = gh_command(self.config.host.as_deref());
+            list.args([
+                "pr", "list", "--repo", repo, "--author", "@me", "--json", fields,
+            ]);
+            list
+        };
+        let listed = self.config.milestone_due.listed(LISTED);
+        let said = run_said(ask(&listed), ctx.timeout)?;
+        if said.status.success() {
+            return said.json();
+        }
+        if listed == LISTED || !said.names("milestone") {
+            return Err(said.failure());
+        }
+        notes.push(format!(
+            "the milestones of the pull requests in {repo} could not be read ({}); \
+             they are listed with no deadline from one",
+            said.failure()
+        ));
+        run_json(ask(LISTED), ctx.timeout, false)
+    }
+
+    /// Every pull request of the reader's with a thread waiting on them; what
+    /// the forge would not give of one it gave is noted in `notes`.
+    fn read(&self, ctx: &ProviderContext, notes: &mut Vec<String>) -> ProviderResult {
         let login = github_login(ctx, self.config.host.as_deref())?;
         let mut items = Vec::new();
         for repo in &self.config.repos {
@@ -59,20 +123,7 @@ impl Provider for GithubThreads {
                 .split_once('/')
                 .ok_or_else(|| ProviderError(format!("repo '{repo}' is not owner/name")))?;
 
-            let mut list_cmd = gh_command(self.config.host.as_deref());
-            list_cmd.args([
-                "pr",
-                "list",
-                "--repo",
-                repo,
-                "--author",
-                "@me",
-                "--json",
-                // The url too, now that the report is of the pull request:
-                // the row has to be openable.
-                "number,title,url",
-            ]);
-            let prs = run_json(list_cmd, ctx.timeout, false)?;
+            let prs = self.list(ctx, repo, notes)?;
 
             for pr in prs.as_array().cloned().unwrap_or_default() {
                 let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
@@ -185,10 +236,76 @@ impl Provider for GithubThreads {
                     state: None,
                     needs_response: true,
                     updated_at: parse_github_time(latest.as_ref().unwrap_or(&Value::Null)),
-                    raw: json!({ "repo": repo, "threads": discussions }),
+                    raw: report(repo, discussions, &pr, self.config.milestone_due),
                 });
             }
         }
         Ok(items)
+    }
+}
+
+/// The report of one pull request: its repository, its unanswered threads,
+/// and the deadline the milestone it sits in states, with the milestone as
+/// the reason for it, as `github-prs` reports the same pull request
+/// (§FS-022-deadlines.2.1, §FS-022-deadlines.2.5).
+fn report(repo: &str, discussions: Vec<Value>, listed: &Value, due: MilestoneDue) -> Value {
+    let mut raw = json!({ "repo": repo, "threads": discussions });
+    due.said(listed).carry(&mut raw);
+    raw
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The listing asks for the milestone unless the block says `off`, and
+    /// the report carries its due date as the hard deadline by default, with
+    /// the milestone as its reason, as the search's report of the same pull
+    /// request does (§FS-001-forge-interface.1, §FS-022-deadlines.2.1).
+    #[test]
+    fn a_listed_pull_requests_milestone_is_its_deadline_unless_the_block_says_off() {
+        let block = |extra: Value| {
+            let mut config = json!({ "provider": "github-threads", "repos": ["acme/widget"] });
+            for (key, value) in extra.as_object().unwrap() {
+                config[key] = value.clone();
+            }
+            GithubThreads::from_config(&config)
+                .unwrap()
+                .config
+                .milestone_due
+        };
+        let listed = json!({ "number": 42, "title": "Widen the retry window",
+            "milestone": { "title": "v0.9", "dueOn": "2026-12-10T07:00:00Z" } });
+
+        let default = block(json!({}));
+        assert_eq!(default.listed(LISTED), "number,title,url,milestone");
+        let raw = report("acme/widget", Vec::new(), &listed, default);
+        assert_eq!(raw[crate::deadline::HARD], "2026-12-10T07:00:00Z");
+        assert_eq!(raw[crate::deadline::HARD_REASON], "milestone v0.9");
+        assert!(raw.get(crate::deadline::SOFT).is_none(), "{raw}");
+        assert!(raw.get(crate::deadline::SOFT_REASON).is_none(), "{raw}");
+
+        let soft = report(
+            "acme/widget",
+            Vec::new(),
+            &listed,
+            block(json!({ "milestone_due": "soft" })),
+        );
+        assert_eq!(soft[crate::deadline::SOFT], "2026-12-10T07:00:00Z");
+        assert_eq!(soft[crate::deadline::SOFT_REASON], "milestone v0.9");
+        assert!(soft.get(crate::deadline::HARD).is_none(), "{soft}");
+        assert!(soft.get(crate::deadline::HARD_REASON).is_none(), "{soft}");
+
+        let off = block(json!({ "milestone_due": "off" }));
+        assert_eq!(off.listed(LISTED), LISTED);
+        assert_eq!(
+            report("acme/widget", Vec::new(), &listed, off),
+            json!({ "repo": "acme/widget", "threads": [] })
+        );
+        // A pull request in no milestone states nothing.
+        assert_eq!(
+            report("acme/widget", Vec::new(), &json!({ "number": 42 }), default),
+            json!({ "repo": "acme/widget", "threads": [] })
+        );
     }
 }

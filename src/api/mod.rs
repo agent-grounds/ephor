@@ -24,6 +24,7 @@ pub mod reply;
 pub mod schema;
 pub mod session;
 pub mod settle;
+pub mod timing;
 pub mod views;
 pub mod waiting;
 

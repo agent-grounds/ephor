@@ -93,3 +93,13 @@ moves and resurfaces ([§FS-005-dispatch.5](FS-005-dispatch.md#5-an-item-that-mo
 resurfacing is always accompanied by its reason, because a row that
 reappears without one sends the reader to re-read everything, which is the
 sweep this tool exists to retire ([§GOAL-003-nothing-lost](../goals.md#goal-003-nothing-lost-the-watch-is-trusted-enough-to-retire-the-sweep)).
+
+The reason may also be time. A deadline that crosses — a soft deadline
+passing, a hard one coming near or passing — brings a read matter back though
+nothing in it moved, and the row names the crossing:
+`⟳ the soft deadline passed`, `⟳ the hard deadline is near`,
+`⟳ the hard deadline passed` ([§FS-022-deadlines.4.1](FS-022-deadlines.md#41-it-brings-the-matter-back-and-says-why)). Where the matter moved as
+well, what moved is said: it is the news a source brought, and the deadline
+stays on the row in its own words ([§FS-022-deadlines.9](FS-022-deadlines.md#9-where-else-a-deadline-shows)). A crossing is not an
+event of the matter: it leaves the fingerprint as it was, so no work about the
+matter reopens because time passed ([§FS-022-deadlines.4.4](FS-022-deadlines.md#44-a-crossing-is-not-movement)).

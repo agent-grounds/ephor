@@ -1086,6 +1086,20 @@ reach a selector, a template or a summons chooses another name. These names are
 not reservations — a plan that writes one still validates, and the runtime
 still reads the key as its own.
 
+### 8.2 The deadline in force is carried too
+
+What is due shapes the work as much as what it is, so a brief and a program are
+both told the matter's deadlines in force ([§FS-022-deadlines.2.3](FS-022-deadlines.md#23-the-readers-word-stands-deadline-by-deadline)), whoever
+said them. A brief may name `{soft_deadline}` and `{hard_deadline}`, and a
+summoned program reads `EPHOR_SOFT_DEADLINE` and `EPHOR_HARD_DEADLINE`
+([§FS-006-project-interface.3](FS-006-project-interface.md#3-a-summons-environment-in-exit-code-and-answer-out)). Each is the instant in RFC 3339, in UTC, and
+empty where no such deadline is in force.
+
+**They are prose fields, and a path may not name them.** A deadline is the
+plainest case of a field the matter can change while its work is open — the
+reader may move it any moment — so a branch or a work-root template naming
+either is refused where the recipe is read ([§DF-002-path-fields-stable](../decisions/functional/DF-002-path-fields-stable.md#df-002-path-fields-stable-a-field-that-decides-a-path-holds-still-while-the-work-lasts)).
+
 ## 9. Work that stops for a person says so where the person is looking
 
 Work handed to a runtime is autonomous until it meets a question that is not
@@ -4759,6 +4773,44 @@ carried instead of what the selector asked for: "the matter waits only because
 nobody holds it; the selector asks for one awaiting `conversation`", or, where
 it does not wait at all, "the matter is not waiting on me; the selector asks
 for one awaiting `conversation`".
+
+### 31.3 And it can ask how close the matter's deadline is
+
+A deadline coming starts nothing on its own ([§FS-022-deadlines.4.5](FS-022-deadlines.md#45-nothing-runs-because-a-deadline-came)), so a
+reader who wants work laid as a matter's deadline approaches has to say so, and
+says it here. A selector may ask **`deadline`**, a map naming `soft`, `hard` or
+both, each a length written as a whole number and `m`, `h`, `d` or `w`:
+
+```json
+"when": { "kinds": ["issue"], "deadline": { "hard": "3d" } }
+```
+
+**Each deadline written must be at most that far ahead, passed included.**
+`"hard": "3d"` holds where the hard deadline in force ([§FS-022-deadlines.2.3](FS-022-deadlines.md#23-the-readers-word-stands-deadline-by-deadline))
+is three days away or less, or has passed; `"0h"` asks for one that has
+passed. Where both are written, both must hold. The deadline judged is the one
+in force, whoever said it, so a reader's deadline is asked about exactly as a
+source's is.
+
+**Silence refuses, by [§FS-005-dispatch.31](FS-005-dispatch.md#31-a-selector-can-ask-who-holds-a-matter-and-what-it-is-labelled)'s rule.** A matter with no such
+deadline in force has not been said to be far from one, and a finished matter
+has none ([§FS-022-deadlines.1](FS-022-deadlines.md#1-two-deadlines)), so both are refused. There is no negative form.
+
+**A selector that asks for nothing is refused where the recipe is read.**
+`"deadline": {}` names no deadline, and is refused with
+`a deadline selector names soft, hard or both`; a length that does not read is
+refused the same way, and the published schema refuses both
+([§FS-006-project-interface.11](FS-006-project-interface.md#11-the-interface-is-versioned)).
+
+**A refusal names it, as every other refusal does** ([§FS-005-dispatch.27](FS-005-dispatch.md#27-an-offer-that-a-selector-refused-says-why)):
+"the matter has no hard deadline; the selector asks for one within 3d", "the
+hard deadline is 9d ahead; the selector asks for one within 3d", or "the matter
+is finished, and a finished matter has no deadline".
+
+A crossing is not movement ([§FS-022-deadlines.4.4](FS-022-deadlines.md#44-a-crossing-is-not-movement)), so a recipe that does not
+ask `deadline` matches nothing anew because time passed; a recipe that asks it
+and runs unattended is how work starts as a deadline comes, and it is the
+recipe that asked.
 
 ## 32. A recipe can ask for its own sweep, and say how often
 

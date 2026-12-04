@@ -93,6 +93,14 @@ nothing that counts work left to do counts it. What the loose end decides is
 whether the news is worth putting in front of anybody, never that somebody owes
 an answer.
 
+**Unread is per version, and per crossing.** A matter the reader marked read is
+unread again when it moves, and also when one of its deadlines crosses — a soft
+deadline passing, a hard one coming near or passing — and the reader has not
+put that crossing away ([§FS-022-deadlines.4.1](FS-022-deadlines.md#41-it-brings-the-matter-back-and-says-why)). **Finished work has no
+deadline**: once a matter is over, its deadlines bring nothing back and count
+for nothing ([§FS-022-deadlines.1](FS-022-deadlines.md#1-two-deadlines)), so Recent holds it by the three above and by
+nothing else.
+
 ## 3. The recency window is configured
 
 How long finished work stays interesting is a property of a person, not of
@@ -174,3 +182,19 @@ established is left alone rather than guessed at. A duplicate shown is a small
 insult to the reader; a distinct piece of work silently swallowed is the
 failure [§FS-001-forge-interface.6](FS-001-forge-interface.md#6-a-source-that-did-not-answer-says-so-and-says-which-kind-of-not)
 is about.
+
+## 6. Inside a category, what waits comes first, then what is due
+
+A category on the overview is read from the top, so its order says what to do
+first. What waits on the reader comes first: a matter that needs a response,
+and a matter whose hard deadline is near or has passed
+([§FS-022-deadlines.4.2](FS-022-deadlines.md#42-a-pressing-matter-reads-as-waiting)). Inside what waits, and inside the rest, the matters
+that are due come next, by where their deadline stands — hard deadline passed,
+hard deadline near, soft deadline passed ([§FS-022-deadlines.3](FS-022-deadlines.md#3-where-a-deadline-stands)) — the earliest
+deciding time first. Everything else follows, newest first, as it always did.
+A matter whose deadline is ahead is ordered like one with none: a date next
+month is not a reason to read it before today's news.
+
+The order is the overview's. `ephor feed` and `ephor status <project>` keep
+theirs, newest first, and say the deadline on the row instead
+([§FS-022-deadlines.9](FS-022-deadlines.md#9-where-else-a-deadline-shows)).

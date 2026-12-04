@@ -34,9 +34,9 @@ use crate::feed::config::ActionConfig;
 use crate::feed::gate::{self, Gate};
 use crate::feed::model::Item;
 use crate::feed::provider::{
-    command_exists, run_json, Provider, ProviderContext, ProviderError, ProviderResult,
+    command_exists, run_json, Fetched, Provider, ProviderContext, ProviderError, ProviderResult,
 };
-use crate::feed::providers::github;
+use crate::feed::providers::github::{self, MilestoneDue};
 use crate::feed::providers::{
     gh_command, github_login, names_under, parse_config, parse_github_time, restart_actions,
     show_failing_checks,
@@ -68,6 +68,11 @@ struct Config {
     /// Maximum pull requests per search, per role.
     #[serde(default = "default_limit")]
     limit: u32,
+    /// Which deadline the due date of the milestone a pull request sits in
+    /// is: `"hard"`, the default, `"soft"`, or `"off"` for none, and then no
+    /// milestone is asked for (§FS-001-forge-interface.1).
+    #[serde(default)]
+    milestone_due: MilestoneDue,
     #[serde(default)]
     host: Option<String>,
 }
@@ -160,6 +165,7 @@ impl GithubPrs {
         &self,
         ctx: &ProviderContext,
         roles: &[(Reason, &str)],
+        notes: &mut Vec<String>,
     ) -> Result<Vec<(Reason, Vec<Value>)>, ProviderError> {
         let bounds = self.bounds();
         let searches: Vec<github::Search> = roles
@@ -170,13 +176,15 @@ impl GithubPrs {
                 query: format!("{bounds} {qualifier}:@me"),
             })
             .collect();
-        let mut answers = github::search(
+        let searched = github::search(
             self.config.host.as_deref(),
             &searches,
-            SEARCH_SELECTION,
+            &self.config.milestone_due.selection(SEARCH_SELECTION),
             self.config.limit,
             ctx.timeout,
         )?;
+        notes.extend(searched.notes);
+        let mut answers = searched.found;
         Ok(roles
             .iter()
             .enumerate()
@@ -532,6 +540,25 @@ impl Provider for GithubPrs {
     }
 
     fn fetch(&self, ctx: &ProviderContext) -> ProviderResult {
+        self.read(ctx, &mut Vec::new())
+    }
+
+    /// The answer, with what the forge would not give of it said at refresh
+    /// rather than failing the rest (§FS-022-deadlines.2.1).
+    fn fetch_histories(&self, ctx: &ProviderContext) -> Fetched {
+        let mut notes = Vec::new();
+        let answer = self.read(ctx, &mut notes).map_err(|err| err.0);
+        Fetched {
+            notes,
+            ..Fetched::whole(answer)
+        }
+    }
+}
+
+impl GithubPrs {
+    /// Every pull request that is the reader's, one row each; what the forge
+    /// would not give of a row it gave is noted in `notes`.
+    fn read(&self, ctx: &ProviderContext, notes: &mut Vec<String>) -> ProviderResult {
         let login = github_login(ctx, self.config.host.as_deref())?;
 
         let mut searches = vec![AUTHORED];
@@ -544,7 +571,7 @@ impl Provider for GithubPrs {
         // several searches, and it is one row with several reasons rather than
         // several rows (§FS-003-feed-categories.5).
         let mut found: BTreeMap<String, (Value, Vec<Reason>)> = BTreeMap::new();
-        for (reason, pulls) in self.search(ctx, &searches)? {
+        for (reason, pulls) in self.search(ctx, &searches, notes)? {
             for pull in pulls {
                 let (Some(repo), Some(number)) =
                     (repo_of(&pull), pull.get("number").and_then(Value::as_u64))
@@ -622,6 +649,7 @@ impl Provider for GithubPrs {
                 }
             }
 
+            let milestone = self.config.milestone_due.said(&pull);
             let pull_request = PullRequest {
                 id: key,
                 repo: repo.clone(),
@@ -644,6 +672,9 @@ impl Provider for GithubPrs {
                 gate,
                 assignees: names_under(&pull, "/assignees/nodes", "login"),
                 labels: names_under(&pull, "/labels/nodes", "name"),
+                soft_deadline: milestone.soft,
+                hard_deadline: milestone.hard,
+                deadline_reason: milestone.reason,
             };
             items.push(policy::pull_request_item(
                 "github-prs",
@@ -672,6 +703,7 @@ mod tests {
                 gates: true,
                 updated_within_days: 30,
                 limit: 30,
+                milestone_due: MilestoneDue::Hard,
                 host: None,
             },
         }
@@ -745,6 +777,47 @@ mod tests {
         // A pull request whose gate was never recorded has nothing to restart:
         // the fact is the item's, not the project's.
         assert!(described(&pr(None)).is_empty());
+    }
+
+    /// A pull request's milestone date is its hard deadline unless the block
+    /// says `soft` or `off` (§FS-001-forge-interface.1), and it is reported
+    /// under the deadline named, with the milestone as its reason
+    /// (§FS-022-deadlines.2.1).
+    #[test]
+    fn a_milestone_date_is_the_hard_deadline_unless_the_block_says_otherwise() {
+        let block = |due: Option<Value>| {
+            let mut config = json!({ "provider": "github-prs" });
+            if let Some(due) = due {
+                config["milestone_due"] = due;
+            }
+            GithubPrs::from_config(&config)
+                .map(|provider| provider.config.milestone_due)
+                .map_err(|err| err.0)
+        };
+        let found = json!({ "milestone": { "title": "4.2", "dueOn": "2026-12-10T00:00:00Z" } });
+        let at = Some("2026-12-10T00:00:00Z".to_string());
+        let why = Some("milestone 4.2".to_string());
+
+        let default = block(None).unwrap();
+        assert_eq!(default, MilestoneDue::Hard);
+        assert_eq!(block(Some(json!("hard"))).unwrap(), default);
+        assert!(default
+            .selection(SEARCH_SELECTION)
+            .ends_with(" milestone{title dueOn}}"));
+        let said = default.said(&found);
+        assert_eq!(
+            (said.soft, said.hard, said.reason),
+            (None, at.clone(), why.clone())
+        );
+        let said = block(Some(json!("soft"))).unwrap().said(&found);
+        assert_eq!((said.soft, said.hard, said.reason), (at, None, why));
+
+        let off = block(Some(json!("off"))).unwrap();
+        assert_eq!(off.selection(SEARCH_SELECTION), SEARCH_SELECTION);
+        assert_eq!(off.said(&found), github::MilestoneSaid::default());
+
+        let refused = block(Some(json!("due"))).expect_err("only hard, soft and off are read");
+        assert!(refused.contains("`milestone_due` 'due'"), "{refused}");
     }
 
     /// §FS-001-forge-interface.1: the review the reader gave, picked out of

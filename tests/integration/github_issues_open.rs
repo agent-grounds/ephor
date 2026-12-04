@@ -13,7 +13,13 @@ use super::{feed_env, write_feed_fixture};
 // Emulate the forge, including state/repository/time selection and paging.
 // Check the entire batch independently of alias order. Extra label questions
 // and separate requests per repository are refused, rather than tolerated by
-// a canned response that could make an inefficient implementation pass.
+// a canned response that could make an inefficient implementation pass. A
+// node's milestone is answered only where the query selected its title and due
+// date, as GraphQL answers nothing it was not asked, and whether it was is
+// recorded. With `milestone_forbidden` the forge refuses every milestone as
+// GitHub refuses a token that may not read one: the field is null, an error
+// names its path, and `gh` prints the answer and exits 1, as it does on any
+// error in an answer.
 const GH: &str = r#"#!/usr/bin/env python3
 import json, os, re, shlex, sys
 from pathlib import Path
@@ -33,6 +39,8 @@ expected = fixture['questions']
 assert len(fields) == len(expected), 'redundant or missing questions: ' + query
 data = {}
 seen = []
+errors = []
+asked_milestone = 'milestone{title dueOn}' in query
 for alias, literal, first, cursor in fields:
     text = json.loads(literal)
     terms = shlex.split(text)
@@ -60,13 +68,26 @@ for alias, literal, first, cursor in fields:
             continue
         if kind == 'label' and not any(n['name'] == 'priority' for n in node['labels']['nodes']):
             continue
+        if not asked_milestone:
+            node = {k: v for k, v in node.items() if k != 'milestone'}
+        elif fixture.get('milestone_forbidden'):
+            errors.append({'type': 'FORBIDDEN', 'path': [alias, 'nodes', len(nodes), 'milestone'],
+                           'message': fixture['milestone_forbidden']})
+            node = dict(node, milestone=None)
         nodes.append(node)
     more = page + 1 < len(fixture['pages']) or fixture.get('more_at_end', False)
     data[alias] = {'pageInfo': {'hasNextPage': more, 'endCursor': 'next' if more else None}, 'nodes': nodes}
 assert sorted(seen) == sorted(expected), 'duplicate question kinds'
 calls.append([json.loads(f[1]) for f in fields])
 log.write_text(json.dumps(calls))
-print(json.dumps({'data': data}))
+fixture_path.with_suffix('.milestone').write_text(json.dumps(asked_milestone))
+answer = {'data': data}
+if errors:
+    answer['errors'] = errors
+print(json.dumps(answer))
+if errors:
+    print('gh: ' + errors[0]['message'], file=sys.stderr)
+    sys.exit(1)
 "#;
 
 fn issue(number: u64, author: &str, state: &str, labels: &[&str]) -> Value {
@@ -179,6 +200,9 @@ fn command(tmp: &Path) -> assert_cmd::Command {
     for (key, value) in feed_env(tmp) {
         cmd.env(key, value);
     }
+    // The reader's own deadlines are data, beside the state rather than in
+    // the home this test runs under (§FS-022-deadlines.5.1).
+    cmd.env("XDG_DATA_HOME", tmp.join("data"));
     cmd
 }
 
@@ -340,6 +364,52 @@ fn open_issue_question_refuses_empty_repositories_before_fetching() {
         "open requires named repositories: {err}"
     );
     assert!(!tmp.path().join("open-fixture.calls").exists());
+}
+
+/// §FS-022-deadlines.2.1, §FS-001-forge-interface.1: where the forge gives the
+/// issues but will not give their milestone, the refresh keeps every issue,
+/// states no deadline for any, and says so in a note rather than failing.
+#[test]
+fn a_milestone_the_forge_will_not_give_is_noted_and_the_issues_kept() {
+    let mut in_milestone = issue(1, "stranger", "OPEN", &[]);
+    in_milestone["milestone"] = json!({ "title": "v0.9", "dueOn": "2026-12-10T08:00:00Z" });
+    let tmp = tempdir();
+    setup(
+        tmp.path(),
+        &open_config(),
+        vec![vec![in_milestone, issue(2, "stranger", "OPEN", &[])]],
+        vec![0],
+    );
+    let mut fixture: Value =
+        serde_json::from_slice(&fs::read(tmp.path().join("open-fixture.json")).unwrap()).unwrap();
+    fixture["milestone_forbidden"] = json!("Resource not accessible by integration");
+    fs::write(
+        tmp.path().join("open-fixture.json"),
+        serde_json::to_vec(&fixture).unwrap(),
+    )
+    .unwrap();
+    let out = command(tmp.path())
+        .args(["refresh", "demo"])
+        .assert()
+        .success();
+    let err = String::from_utf8_lossy(&out.get_output().stderr);
+    assert!(
+        err.contains(
+            "note: demo: github-issues: the milestone of 2 rows could not be read \
+             (Resource not accessible by integration); they are listed with no deadline from one"
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("error:"), "{err}");
+    let found = matters(tmp.path());
+    assert_eq!(found.len(), 2, "every issue is kept: {found:?}");
+    for matter in &found {
+        assert!(
+            matter["raw"].get("hard_deadline").is_none()
+                && matter["raw"].get("soft_deadline").is_none(),
+            "{matter}"
+        );
+    }
 }
 
 /// §FS-001-forge-interface.8.1: labels reuse open, but closed role answers
@@ -574,4 +644,85 @@ fn open_issue_question_paged_saturation_fails_with_effective_remedies() {
 #[test]
 fn open_issue_question_saturation_with_more_pages_fails_without_exceeding_limit() {
     saturation(false, true);
+}
+
+/// §FS-022-deadlines.2.1, §FS-001-forge-interface.1: a milestone's due date is
+/// the hard deadline with nothing said, `hard` says the same, `soft` makes it
+/// the soft one, and `off` does not ask for the milestone. The milestone's
+/// title is the date's reason, carried as it was given. A word that names no
+/// deadline is refused before the forge is asked.
+#[test]
+fn a_milestone_date_is_the_hard_deadline_unless_the_block_says_otherwise() {
+    let mut in_milestone = issue(1, "stranger", "OPEN", &[]);
+    in_milestone["milestone"] = json!({ "title": "v0.9", "dueOn": "2026-12-10T08:00:00Z" });
+    let mut undated = issue(2, "stranger", "OPEN", &[]);
+    undated["milestone"] = json!({ "title": "someday", "dueOn": null });
+    let nodes = vec![in_milestone, undated, issue(3, "stranger", "OPEN", &[])];
+    for (due, soft, hard) in [
+        (None, None, Some("2026-12-10T08:00:00Z")),
+        (Some("hard"), None, Some("2026-12-10T08:00:00Z")),
+        (Some("soft"), Some("2026-12-10T08:00:00Z"), None),
+        (Some("off"), None, None),
+    ] {
+        let tmp = tempdir();
+        let mut config = open_config();
+        if let Some(due) = due {
+            config["milestone_due"] = json!(due);
+        }
+        setup(tmp.path(), &config, vec![nodes.clone()], vec![0]);
+        command(tmp.path())
+            .args(["refresh", "demo"])
+            .assert()
+            .success();
+        let asked: bool =
+            serde_json::from_slice(&fs::read(tmp.path().join("open-fixture.milestone")).unwrap())
+                .unwrap();
+        assert_eq!(asked, due != Some("off"), "{due:?}");
+        let found = matters(tmp.path());
+        let raw = |number: u64| {
+            let key = format!("github-issues:acme/widget#{number}");
+            found
+                .iter()
+                .find(|matter| matter["key"] == key)
+                .unwrap_or_else(|| panic!("{key} in {found:?}"))["raw"]
+                .clone()
+        };
+        let dated = raw(1);
+        assert_eq!(dated["soft_deadline"].as_str(), soft, "{due:?}: {dated}");
+        assert_eq!(dated["hard_deadline"].as_str(), hard, "{due:?}: {dated}");
+        let reason = |key: &str| dated[key].as_str().map(str::to_string);
+        assert_eq!(
+            (
+                reason("soft_deadline_reason"),
+                reason("hard_deadline_reason")
+            ),
+            (
+                soft.map(|_| "milestone v0.9".to_string()),
+                hard.map(|_| "milestone v0.9".to_string())
+            ),
+            "{due:?}: {dated}"
+        );
+        for number in [2, 3] {
+            let quiet = raw(number);
+            assert!(
+                quiet.get("soft_deadline").is_none() && quiet.get("hard_deadline").is_none(),
+                "{due:?}: #{number} {quiet}"
+            );
+        }
+    }
+
+    let tmp = tempdir();
+    let mut config = open_config();
+    config["milestone_due"] = json!("firm");
+    setup(tmp.path(), &config, vec![nodes], vec![0]);
+    let out = command(tmp.path())
+        .args(["refresh", "demo"])
+        .assert()
+        .failure();
+    let err = String::from_utf8_lossy(&out.get_output().stderr);
+    assert!(
+        err.contains("milestone_due") && err.contains("firm"),
+        "a word that names no deadline is refused by name: {err}"
+    );
+    assert!(!tmp.path().join("open-fixture.calls").exists());
 }

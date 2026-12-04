@@ -4,6 +4,7 @@
     "provider_timeout_seconds": 30,
     "github_user": "you",
     "recent_days": 7,
+    "deadline_near": "3d",
     "browser": "xdg-open",
     "window": "tmux",
     "start_screen": "waiting"
@@ -128,7 +129,7 @@
         { "provider": "github-prs", "repos": ["acme/widget"], "reviews": true },
         { "provider": "github-ci", "repos": ["acme/widget"] },
         { "provider": "github-threads", "repos": ["acme/widget"] },
-        { "provider": "github-issues", "repos": ["acme/widget"] },
+        { "provider": "github-issues", "repos": ["acme/widget"], "milestone_due": "hard" },
         {
           "provider": "custom-status",
           "format": "answer",

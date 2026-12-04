@@ -1023,6 +1023,44 @@
         "detail": { "type": "string", "description": "The last sample's `detail` (FS-021-monitors.8.1)." },
         "url": { "type": "string", "description": "The last sample's `url`." }
       }
+    },
+    "timing_stated": {
+      "description": "One deadline in force: its time, and whose word it is — the source's, or the reader's set with `ephor deadline` or `D` (FS-022-deadlines.2).",
+      "type": "object",
+      "required": ["at", "by"],
+      "properties": {
+        "at": { "type": "string", "format": "date-time" },
+        "by": { "enum": ["source", "reader"] }
+      }
+    },
+    "timing_row": {
+      "description": "One matter with a deadline in force, or one entry of the reader's whose matter no watched feed reports (FS-022-deadlines.6.1, FS-022-deadlines.5.3).",
+      "type": "object",
+      "required": ["id", "project", "title", "group", "deciding", "at", "left_seconds", "left", "in_feed"],
+      "properties": {
+        "id": { "type": "string", "description": "The matter's feed id, or the key the reader's entry is kept under." },
+        "project": { "type": "string" },
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "group": { "enum": ["hard-passed", "hard-near", "soft-passed", "ahead", "not-in-feed", "ended"], "description": "Where it stands (FS-022-deadlines.3), `not-in-feed` for an entry no matter answers to, and `ended`, only with `--all`, for a finished matter or an entry past its window (FS-022-deadlines.6.2)." },
+        "deciding": { "enum": ["soft", "hard"], "description": "The deadline the row is about." },
+        "at": { "type": "string", "format": "date-time", "description": "Its time." },
+        "left_seconds": { "type": "integer", "description": "How far `at` is from the reading's `now`, negative where it passed." },
+        "left": { "type": "string", "description": "The same as the row says it: `in 2d`, `3h ago`, `now`, rounded up while it is ahead and down once it passed (FS-022-deadlines.6.1)." },
+        "soft": { "$ref": "#/$defs/timing_stated" },
+        "hard": { "$ref": "#/$defs/timing_stated" },
+        "source": {
+          "type": "object",
+          "description": "What the source states, where the reader's word stands over it or sets it aside (FS-022-deadlines.2.3, FS-022-deadlines.2.4). Absent where the source states nothing the reader's word is beside.",
+          "properties": {
+            "soft": { "type": "string", "format": "date-time" },
+            "hard": { "type": "string", "format": "date-time" }
+          }
+        },
+        "reason": { "type": "string", "description": "Why the source states the deadlines of its in force on the row, in its own few words, such as `milestone v0.9`: the deciding deadline's first, and one reason two share given once. Absent where the source says nothing, and where the reader's word replaced each deadline the source gave a reason for (FS-022-deadlines.2.1, FS-022-deadlines.6.1)." },
+        "in_feed": { "type": "boolean", "description": "Whether a watched feed reports the matter; false for `not-in-feed`, and for an `ended` entry past its window." }
+      }
     }
   },
   "properties": {
@@ -1183,6 +1221,17 @@
                 "down": { "type": "integer", "minimum": 0 },
                 "unknown": { "type": "integer", "minimum": 0 },
                 "overdue": { "type": "integer", "minimum": 0, "description": "The unknown statuses whose cause is overdue, counted a second time." }
+              }
+            },
+            "deadlines": {
+              "type": "object",
+              "description": "How many matters shown are due, by where their deadline stands, counted whether or not the reader put the crossing away; absent where none is (FS-019-waiting.3, FS-022-deadlines.4.3).",
+              "required": ["hard_passed", "hard_near", "soft_passed"],
+              "additionalProperties": false,
+              "properties": {
+                "hard_passed": { "type": "integer", "minimum": 0 },
+                "hard_near": { "type": "integer", "minimum": 0 },
+                "soft_passed": { "type": "integer", "minimum": 0 }
               }
             }
           }
@@ -1362,7 +1411,7 @@
               "notes": {
                 "type": "array",
                 "items": { "type": "string" },
-                "description": "What a source answered but could not be carried whole — a key a plan wrote about one of its tasks that the bound refused (FS-005-dispatch.8). Not a failure: the source answered and its slot says so. Said here because a drop nobody is told about is how a selector stops matching for no reason a reader can see."
+                "description": "What a source answered but could not be carried whole — a key a plan wrote about one of its tasks that the bound refused (FS-005-dispatch.8), or a row's field the forge would not give while it gave the row, such as where a deadline came from (FS-022-deadlines.2.1). Not a failure: the source answered and its slot says so. Said here because a drop nobody is told about is how a selector stops matching for no reason a reader can see."
               },
               "answers": {
                 "type": "array",
@@ -1585,7 +1634,7 @@
         "notes": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "A registry row's fallback claim that can place nothing, one sentence each naming the row, the source and why, the same sentences `ephor refresh` prints (FS-008-attribution.4). News rather than a fault: it moves neither a project's health nor the exit code. Absent under `--self-only`."
+          "description": "A registry row's fallback claim that can place nothing, one sentence each naming the row, the source and why, the same sentences `ephor refresh` prints (FS-008-attribution.4); and how many deadlines the reader keeps and where, `deadlines   3 kept · <path>`, or the sentence the store is refused with where it does not read (FS-010-doctor.3, FS-022-deadlines.5.4). News rather than a fault: it moves neither a project's health nor the exit code. Absent under `--self-only`."
         },
         "self": {
           "type": "object",
@@ -2488,6 +2537,65 @@
               "value": { "type": "string" },
               "health": { "$ref": "#/$defs/monitor_health" },
               "note": { "type": "string", "description": "`read out of cadence`, `the read failed`, or how many readings a thinned line stands for." }
+            }
+          }
+        }
+      }
+    },
+    "timing": {
+      "description": "`ephor timing --json` (FS-022-deadlines.6) — the Timing page: every matter with a deadline in force, grouped by where it stands and in time order, then the reader's entries whose matter no watched feed reports, among them those of a project the site no longer watches where nothing narrowed the reading (FS-022-deadlines.5.3), with `--all` what has ended (FS-022-deadlines.6.1, FS-022-deadlines.6.2), and what the reader set aside (FS-022-deadlines.6.5). It reads the cache and the reader's deadlines; nothing is fetched or written to print it.",
+      "type": "object",
+      "required": ["now", "near", "counts", "rows"],
+      "properties": {
+        "now": { "type": "string", "format": "date-time", "description": "The moment every standing and every `left` is judged at." },
+        "near": { "type": "string", "description": "How far ahead a hard deadline counts as near, as the configuration writes it: `3d`, `0h` for never (FS-022-deadlines.3.1)." },
+        "counts": {
+          "type": "object",
+          "description": "The matters in the feed listed under each standing; `not-in-feed` and `ended` rows are not counted.",
+          "required": ["hard_passed", "hard_near", "soft_passed", "ahead"],
+          "properties": {
+            "hard_passed": { "type": "integer", "minimum": 0 },
+            "hard_near": { "type": "integer", "minimum": 0 },
+            "soft_passed": { "type": "integer", "minimum": 0 },
+            "ahead": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "description": "By group, then the earliest `at` first, then the id.",
+          "items": { "$ref": "#/$defs/timing_row" }
+        },
+        "unreadable": {
+          "type": "array",
+          "description": "What sources stated under `soft_deadline` or `hard_deadline` that does not read as a time, as they wrote it; absent where nothing is (FS-022-deadlines.6.4).",
+          "items": {
+            "type": "object",
+            "required": ["id", "project", "which", "said"],
+            "properties": {
+              "id": { "type": "string" },
+              "project": { "type": "string" },
+              "which": { "enum": ["soft", "hard"] },
+              "said": { "type": "string" }
+            }
+          }
+        },
+        "set_aside": {
+          "type": "array",
+          "description": "What the reader set aside with `none`, in force nowhere and listed after the rows so it can be found and taken back with `clear`; neither counted nor due, by the earliest `at` first, then the id; absent where nothing is (FS-022-deadlines.6.5).",
+          "items": {
+            "type": "object",
+            "required": ["id", "project", "title", "which", "at", "left_seconds", "left", "in_feed"],
+            "properties": {
+              "id": { "type": "string", "description": "The matter's feed id, or the key the reader's entry is kept under." },
+              "project": { "type": "string" },
+              "kind": { "type": "string" },
+              "title": { "type": "string" },
+              "url": { "type": "string" },
+              "which": { "enum": ["soft", "hard"], "description": "The deadline set aside." },
+              "at": { "type": "string", "format": "date-time", "description": "The time the source states for it; where the matter is not in the feed, the time it stated when it was set aside." },
+              "left_seconds": { "type": "integer", "description": "How far `at` is from the reading's `now`, negative where it passed." },
+              "left": { "type": "string", "description": "The same as the line says it: `in 2d`, `3h ago`, `now`." },
+              "in_feed": { "type": "boolean", "description": "Whether a watched feed reports the matter." }
             }
           }
         }

@@ -126,6 +126,7 @@ fn reading(
             unread: 12,
             refreshed_at: None,
             monitors: None,
+            ..Default::default()
         },
     }
 }
@@ -317,8 +318,11 @@ fn enter_does_what_the_row_is() {
     let reviewed = matter("forge:widget/7", "release-minor fails on push");
     let fresh = matter("forge:widget/31", "transition refuses a valid Prior");
     let items = BTreeMap::from([
-        (reviewed.id.clone(), reviewed.clone()),
-        (fresh.id.clone(), fresh.clone()),
+        (
+            (reviewed.project.clone(), reviewed.id.clone()),
+            reviewed.clone(),
+        ),
+        ((fresh.project.clone(), fresh.id.clone()), fresh.clone()),
     ]);
     let mut screen = WaitingScreen::new(
         reading(
@@ -488,7 +492,7 @@ fn a_screen_not_yet_read_says_so_rather_than_nothing() {
 #[test]
 fn a_new_row_proposes_and_its_keys_process_it() {
     let fresh = matter("forge:widget/31", "transition refuses a valid Prior");
-    let items = BTreeMap::from([(fresh.id.clone(), fresh.clone())]);
+    let items = BTreeMap::from([((fresh.project.clone(), fresh.id.clone()), fresh.clone())]);
     let mut wants = new_row("forge:widget/32", "Wants an input");
     wants.proposal = views::Proposal {
         entry: "review-change".to_string(),
@@ -547,6 +551,100 @@ fn a_new_row_proposes_and_its_keys_process_it() {
         Action::SetMessage(says) => assert_eq!(says, super::LEFT_THE_FEED),
         _ => panic!("a row with no matter says so"),
     }
+}
+
+/// §FS-022-deadlines.8.2: `D` asks for the deadline of the matter a row is
+/// about, on a gate, a new row and a running row alike; a row about no matter
+/// says so, and one whose matter left the feed says that.
+#[test]
+fn d_asks_for_the_deadline_of_the_rows_matter() {
+    let reviewed = matter("forge:widget/7", "release-minor fails on push");
+    let fresh = matter("forge:widget/31", "transition refuses a valid Prior");
+    let worked = matter("forge:widget/3", "Leave a fan-out with a free arm");
+    let items = BTreeMap::from([
+        (
+            (reviewed.project.clone(), reviewed.id.clone()),
+            reviewed.clone(),
+        ),
+        ((fresh.project.clone(), fresh.id.clone()), fresh.clone()),
+        ((worked.project.clone(), worked.id.clone()), worked.clone()),
+    ]);
+    let mut run = running(None);
+    run.item = Some(worked.id.clone());
+    let mut screen = WaitingScreen::new(
+        reading(
+            vec![gate("widget-7.ask-1", Some("forge:widget/7")), poll()],
+            vec![
+                new_row("forge:widget/31", "transition refuses a valid Prior"),
+                new_row("forge:widget/32", "Left the feed"),
+            ],
+            vec![run, running(Some("d3bd48"))],
+        ),
+        items,
+    );
+    let mut asked = Vec::new();
+    for _ in 0..6 {
+        asked.push(match screen.handle_key(KeyCode::Char('D')) {
+            Action::AskDeadline(item) => item.id,
+            Action::SetMessage(says) => says,
+            _ => panic!("D asks or says why not"),
+        });
+        screen.handle_key(KeyCode::Char('j'));
+    }
+    assert_eq!(
+        asked,
+        [
+            reviewed.id.as_str(),
+            super::NO_MATTER,
+            fresh.id.as_str(),
+            super::LEFT_THE_FEED,
+            worked.id.as_str(),
+            super::NO_MATTER,
+        ]
+    );
+}
+
+/// §FS-022-deadlines.8.2: where two projects report a matter under one id,
+/// `D` on each project's row asks about that project's matter, never the
+/// other's.
+#[test]
+fn d_asks_about_the_rows_own_projects_matter_where_two_report_one_id() {
+    let ours = matter("forge:widget/31", "transition refuses a valid Prior");
+    let mut theirs = ours.clone();
+    theirs.project = "gadget".to_string();
+    theirs.title = "the same issue, watched by gadget".to_string();
+    let items = BTreeMap::from([
+        ((ours.project.clone(), ours.id.clone()), ours.clone()),
+        ((theirs.project.clone(), theirs.id.clone()), theirs.clone()),
+    ]);
+    let mut second = new_row("forge:widget/31", "the same issue, watched by gadget");
+    second.project = "gadget".to_string();
+    let mut screen = WaitingScreen::new(
+        reading(
+            Vec::new(),
+            vec![
+                new_row("forge:widget/31", "transition refuses a valid Prior"),
+                second,
+            ],
+            Vec::new(),
+        ),
+        items,
+    );
+    let mut asked = Vec::new();
+    for _ in 0..2 {
+        match screen.handle_key(KeyCode::Char('D')) {
+            Action::AskDeadline(item) => asked.push((item.project, item.title)),
+            _ => panic!("D asks"),
+        }
+        screen.handle_key(KeyCode::Char('j'));
+    }
+    assert_eq!(
+        asked,
+        [
+            ("widget".to_string(), ours.title),
+            ("gadget".to_string(), theirs.title),
+        ]
+    );
 }
 
 /// With no new row, `A` says there is nothing to process rather than opening
@@ -640,7 +738,7 @@ fn the_footer_says_m_opens_the_monitors() {
     assert!(
         screen
             .footer()
-            .contains("monitors: 1 down · 0 unknown   M opens them   O overview"),
+            .contains("monitors: 1 down · 0 unknown   M opens them   T timing  O overview"),
         "{}",
         screen.footer()
     );
