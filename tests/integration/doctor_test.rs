@@ -37,6 +37,7 @@ fn ephor(tmp: &Path) -> assert_cmd::Command {
         ),
     );
     cmd.env("XDG_STATE_HOME", tmp.join("state"));
+    cmd.env("XDG_DATA_HOME", tmp.join("data"));
     cmd.env("EPHOR_REGISTRY", tmp.join("workspaces.json"));
     cmd.env("EPHOR_STATUS_CONFIG", tmp.join("status.json"));
     cmd
@@ -585,6 +586,7 @@ fn the_self_pass_walks_the_seams_against_a_site_it_made_up() {
     cmd.env_remove("EPHOR_REGISTRY");
     cmd.env_remove("EPHOR_STATUS_CONFIG");
     cmd.env("XDG_STATE_HOME", "/nonexistent-doctor-state");
+    cmd.env("XDG_DATA_HOME", "/nonexistent-doctor-data");
 
     let out = cmd
         .args(["doctor", "--self-only", "--json"])
@@ -741,6 +743,7 @@ fn doctor_under(tmp: &Path, work_tree: &Path, git_dir: &Path) -> std::process::O
     cmd.env_remove("EPHOR_REGISTRY");
     cmd.env_remove("EPHOR_STATUS_CONFIG");
     cmd.env("XDG_STATE_HOME", tmp.join("state"));
+    cmd.env("XDG_DATA_HOME", tmp.join("data"));
     cmd.env("TMPDIR", &scratch);
     cmd.env("GIT_DIR", git_dir);
     cmd.env("GIT_INDEX_FILE", git_dir.join("index"));
@@ -1206,4 +1209,65 @@ fn doctor_does_not_read_the_container_as_a_checkout_when_no_workspace_is_on_disk
         "the container's own file was read as the project's layout: {}",
         rows["projects"][0]
     );
+}
+
+/// The doctor says how many deadlines the reader keeps and where, and where
+/// the file does not read, the sentence every reading refuses with — as a
+/// note, so the project stays well and the exit code does not move, as a
+/// record of what the reader has read that does not read moves neither
+/// (§FS-010-doctor.3, §FS-022-deadlines.5.4).
+#[test]
+fn doctor_names_the_readers_deadlines_and_a_store_that_does_not_read() {
+    let tmp = tempdir();
+    fixture(tmp.path(), json!([{ "provider": "demo" }]));
+    let store = tmp.path().join("data/ephor/deadlines.json");
+
+    let out = ephor(tmp.path())
+        .args(["doctor", "--skip-self", "--project", "widget"])
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        report.contains(&format!("deadlines   0 kept · {}", store.display())),
+        "{report}"
+    );
+    assert!(out.status.success(), "{:?}", out.status.code());
+
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "{ not json").unwrap();
+    let out = ephor(tmp.path())
+        .args(["doctor", "--skip-self", "--project", "widget"])
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        report.contains(&format!(
+            "Cannot read the deadlines kept at {}: ",
+            store.display()
+        )) && report.contains("Nothing was changed; repair or move the file."),
+        "{report}"
+    );
+    assert!(
+        out.status.success(),
+        "a store that does not read moved the exit code: {:?}\n{}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Never rewritten by the doctor either.
+    assert_eq!(fs::read_to_string(&store).unwrap(), "{ not json");
+
+    // The same note in the machine form, and the project still well.
+    let out = ephor(tmp.path())
+        .args(["doctor", "--skip-self", "--project", "widget", "--json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["projects"][0]["health"], "well");
+    assert!(
+        report["notes"].as_array().unwrap().iter().any(|note| note
+            .as_str()
+            .is_some_and(|note| note.starts_with("Cannot read the deadlines kept at"))),
+        "{report}"
+    );
+    assert!(out.status.success(), "{:?}", out.status.code());
 }

@@ -218,6 +218,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Guide(args) => return ephor::commands::guide(args),
         Command::Burn(args) => return ephor::commands::burn(args),
         Command::Monitors(args) => return ephor::commands::monitors(args, &projects),
+        // What is due, and the move that sets a deadline (§FS-022-deadlines.6,
+        // §FS-022-deadlines.7).
+        Command::Timing(args) => return ephor::commands::timing(args, &projects),
+        Command::Deadline(args) => return ephor::commands::deadline(args),
         Command::Thread(args) => return ephor::commands::thread(args),
         Command::React(args) => return ephor::commands::react(args),
         Command::Tick(args) => return ephor::commands::tick(args),
@@ -387,6 +391,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         | Command::Guide(_)
         | Command::Burn(_)
         | Command::Monitors(_)
+        | Command::Timing(_)
+        | Command::Deadline(_)
         | Command::Thread(_)
         | Command::React(_)
         | Command::Tick(_)

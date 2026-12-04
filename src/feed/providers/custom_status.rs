@@ -473,6 +473,56 @@ mod tests {
         assert_eq!(rows[1].raw["refs"], json!(["passthrough-ref"]));
     }
 
+    /// A custom-status matter states its deadlines in its own free passthrough,
+    /// under the two names every source uses, and they reach the top of the
+    /// item's `raw` as the script wrote them, whichever format it answered in
+    /// (§FS-022-deadlines.2.1, §FS-006-project-interface.4). Nothing in the
+    /// adapter reads them; they survive because passthrough does.
+    #[test]
+    fn a_matters_own_deadlines_survive_into_its_raw() {
+        let rows = items(json!({
+            "v": 1,
+            "matters": [{
+                "key": "release:notes",
+                "data": {
+                    "soft_deadline": "2026-12-08",
+                    "hard_deadline": "2026-12-10T17:00:00+01:00"
+                }
+            }]
+        }));
+        assert_eq!(rows[0].raw["soft_deadline"], "2026-12-08");
+        assert_eq!(rows[0].raw["hard_deadline"], "2026-12-10T17:00:00+01:00");
+        let said = crate::deadline::said(&rows[0].raw);
+        assert_eq!(
+            said.hard.map(|at| at.to_rfc3339()).as_deref(),
+            Some("2026-12-10T16:00:00+00:00")
+        );
+
+        // The legacy JSON object carries them at its top level the same way.
+        let legacy = CustomStatus::from_config(&json!({
+            "provider": "custom-status",
+            "command": "true",
+            "format": "json"
+        }))
+        .unwrap()
+        .item_from_json(
+            &ProviderContext {
+                project_id: "demo".to_string(),
+                project_root: PathBuf::from("/fixture"),
+                organization: None,
+                main_branch: "main".to_string(),
+                tickets: Vec::new(),
+                github_user: None,
+                timeout: Duration::from_secs(1),
+                secrets_dir: PathBuf::from("/secrets"),
+            },
+            &json!({ "title": "release", "hard_deadline": "2026-12-10" }),
+            0,
+        );
+        assert_eq!(legacy.raw["hard_deadline"], "2026-12-10");
+        assert!(legacy.raw.get("soft_deadline").is_none());
+    }
+
     /// Explicit source finality governs both the adapter item and the matter
     /// made from it before state-name inference (§FS-003-feed-categories.2).
     #[test]

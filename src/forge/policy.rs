@@ -285,6 +285,12 @@ pub fn pull_request_item(forge: &str, project: &str, pr: &PullRequest) -> Item {
         );
     }
     insert_held_and_labelled(&mut raw, pr.assignees.as_deref(), pr.labels.as_deref());
+    insert_deadlines(
+        &mut raw,
+        pr.soft_deadline.as_deref(),
+        pr.hard_deadline.as_deref(),
+        pr.deadline_reason.as_deref(),
+    );
 
     let mut item = Item {
         id: format!("{forge}:{}", pr.id),
@@ -398,6 +404,29 @@ fn insert_held_and_labelled(
     }
     if let Some(labels) = labels {
         raw.insert("labels".to_string(), json!(labels));
+    }
+}
+
+/// Carry what the forge said about when the work is due under the two names a
+/// source states a deadline by (§FS-022-deadlines.2.1), as the forge wrote it,
+/// and why beside each deadline it reported, under the name a source gives
+/// that deadline's reason by. A key is written only where the forge reported
+/// one: absent is silence, and whether the value reads as a time is the
+/// reading's to decide.
+fn insert_deadlines(
+    raw: &mut serde_json::Map<String, Value>,
+    soft: Option<&str>,
+    hard: Option<&str>,
+    reason: Option<&str>,
+) {
+    use crate::deadline::Which;
+    for (which, said) in [(Which::Soft, soft), (Which::Hard, hard)] {
+        if let Some(said) = said {
+            raw.insert(which.key().to_string(), json!(said));
+            if let Some(reason) = reason {
+                raw.insert(which.reason_key().to_string(), json!(reason));
+            }
+        }
     }
 }
 
@@ -611,6 +640,12 @@ pub fn issue_item(forge: &str, project: &str, issue: &Issue, unclaimed: Unclaime
         issue.assignees.as_deref(),
         issue.labels.as_deref(),
     );
+    insert_deadlines(
+        &mut raw,
+        issue.soft_deadline.as_deref(),
+        issue.hard_deadline.as_deref(),
+        issue.deadline_reason.as_deref(),
+    );
     let raw = if raw.is_empty() {
         Value::Null
     } else {
@@ -699,6 +734,9 @@ mod tests {
             gate: None,
             assignees: None,
             labels: None,
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         }
     }
 
@@ -1218,6 +1256,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: vec![message("them", false)],
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let item = issue_item("tracker", "widget", &issue, Unclaimed::Ignored);
         assert_eq!(item.id, "tracker:ABC-42");
@@ -1228,6 +1269,87 @@ mod tests {
         assert!(item.needs_response);
         assert_eq!(item.kind, ItemKind::Issue);
         assert_eq!(item.role, Some(crate::feed::model::ItemRole::Author));
+    }
+
+    /// What a forge said about when the work is due arrives under the two
+    /// names a source states a deadline by, as the forge wrote it, with the
+    /// reason it gave under the name a reason is given by, and a name it did
+    /// not report is absent rather than empty (§FS-022-deadlines.2.1):
+    /// silence is not a statement that there is none.
+    #[test]
+    fn a_deadline_is_carried_only_where_the_forge_reported_one() {
+        let issue = Issue {
+            key: "ABC-42".to_string(),
+            title: "Retry window".to_string(),
+            status: Some("open".to_string()),
+            url: None,
+            updated_at: Utc::now(),
+            role: Role::Author,
+            assigned: None,
+            assignees: None,
+            labels: None,
+            blocked_by: None,
+            messages: Vec::new(),
+            soft_deadline: None,
+            hard_deadline: Some("2026-12-10".to_string()),
+            deadline_reason: Some("milestone v0.9".to_string()),
+        };
+        let item = issue_item("tracker", "widget", &issue, Unclaimed::Ignored);
+        assert_eq!(item.raw[crate::deadline::HARD], json!("2026-12-10"));
+        assert_eq!(
+            item.raw[crate::deadline::HARD_REASON],
+            json!("milestone v0.9"),
+            "the reason is the reported deadline's"
+        );
+        assert!(
+            item.raw.get(crate::deadline::SOFT_REASON).is_none(),
+            "nor is a reason given for a deadline not reported: {}",
+            item.raw
+        );
+        assert!(
+            item.raw.get(crate::deadline::SOFT).is_none(),
+            "{}",
+            item.raw
+        );
+
+        // An issue that says nothing about either carries neither key, and
+        // an issue with nothing else to carry still has no `raw` at all.
+        let silent = Issue {
+            hard_deadline: None,
+            deadline_reason: None,
+            ..issue.clone()
+        };
+        assert_eq!(
+            issue_item("tracker", "widget", &silent, Unclaimed::Ignored).raw,
+            Value::Null
+        );
+
+        // The same for a pull request, each key on its own.
+        let mut pull = pr(Vec::new(), false, "open", Role::Author);
+        pull.soft_deadline = Some("2026-12-08T17:00:00+01:00".to_string());
+        let item = pull_request_item("forge", "widget", &pull);
+        assert_eq!(
+            item.raw[crate::deadline::SOFT],
+            json!("2026-12-08T17:00:00+01:00")
+        );
+        assert!(
+            item.raw.get(crate::deadline::HARD).is_none(),
+            "{}",
+            item.raw
+        );
+        let quiet = pull_request_item(
+            "forge",
+            "widget",
+            &pr(Vec::new(), false, "open", Role::Author),
+        );
+        for key in [
+            crate::deadline::SOFT,
+            crate::deadline::HARD,
+            crate::deadline::SOFT_REASON,
+            crate::deadline::HARD_REASON,
+        ] {
+            assert!(quiet.raw.get(key).is_none(), "{}", quiet.raw);
+        }
     }
 
     /// §FS-003-feed-categories.2: a closed item asks nothing of anyone, even
@@ -1246,6 +1368,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: vec![message("me", true), message("them", false)],
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let item = issue_item("github-issues", "widget", &issue, Unclaimed::Ignored);
         assert!(item.is_finished());
@@ -1275,6 +1400,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: vec![message("me", true), message("them", false)],
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let item = issue_item("github-issues", "widget", &commented, Unclaimed::Ignored);
         assert!(!item.needs_response);
@@ -1316,6 +1444,9 @@ mod tests {
             // The reader's own issue, never answered: silent in the most
             // misleading way available.
             messages: vec![message("me", true)],
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         assert!(
             !issue_item("github-issues", "widget", &unclaimed, Unclaimed::Ignored).needs_response
@@ -1372,6 +1503,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: Vec::new(),
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let issue = issue_item("github-issues", "widget", &unheld, Unclaimed::Awaits);
         assert_eq!(issue.awaiting(), [Awaiting::Unclaimed]);
@@ -1434,6 +1568,9 @@ mod tests {
                 url: Some("https://example.invalid/acme/widget/issues/6".to_string()),
             }]),
             messages: vec![message("them", false)],
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
 
         let blocked = issue_item("github-issues", "widget", &issue, Unclaimed::Awaits);
@@ -1478,6 +1615,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages: Vec::new(),
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         let item = issue_item("github-issues", "widget", &issue, Unclaimed::Ignored);
         assert_eq!(item.role, Some(crate::feed::model::ItemRole::Reviewer));

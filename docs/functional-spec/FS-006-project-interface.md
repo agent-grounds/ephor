@@ -115,6 +115,13 @@ is listed there**. That is the one fixed name the open namespace needs, which is
 what keeps the vocabulary enumerable and lets a summons about anything else
 answer the whole of it.
 
+**The matter's deadlines in force reach the command by two fixed names.**
+`EPHOR_SOFT_DEADLINE` and `EPHOR_HARD_DEADLINE` each carry the instant in RFC
+3339, in UTC, whoever said it ([§FS-022-deadlines.2.3](FS-022-deadlines.md#23-the-readers-word-stands-deadline-by-deadline)), and are empty where no
+such deadline is in force ([§FS-005-dispatch.8.2](FS-005-dispatch.md#82-the-deadline-in-force-is-carried-too)). Like every name a matter can
+answer, both are set, empty, on a summons about a branch or a project, so a
+command never reads another matter's deadline as this one's.
+
 ## 4. The answer envelope
 
 Structured answers share one envelope, speaking the model's nouns
@@ -122,7 +129,11 @@ Structured answers share one envelope, speaking the model's nouns
 something to report; `summary`, `url`, and `needs_response` for the common
 one-line cases; `failures` and `features` as verb-level conveniences that
 ephor normalizes into events and facts; `data` as free passthrough that
-returns wherever the dossier's metadata goes; and `monitors`, the samples of
+returns wherever the dossier's metadata goes, save five names: a matter's
+`soft_deadline` and `hard_deadline` are read as the source's word on its
+deadlines, `soft_deadline_reason` and `hard_deadline_reason` as its word on
+why it states each ([§FS-022-deadlines.2.1](FS-022-deadlines.md#21-a-source-states-it-under-two-keys)), and `deadline` is ephor's own, where it says
+what is in force, so a source's key of that name is not carried; and `monitors`, the samples of
 a project's monitors ([§FS-021-monitors.8.1](FS-021-monitors.md#81-a-sample)), which a custom-status answer may
 carry beside its matters ([§FS-021-monitors.8.3](FS-021-monitors.md#83-a-custom-status-answer-may-carry-samples-too)). Each verb's contract names the
 fields it reads and ignores the rest, and unknown fields are ignored
@@ -331,6 +342,14 @@ that says nothing has said nothing, and a selector asking about it refuses
 rather than matching. A block that will not parse is the store failing to answer
 for that plan, by the rule above, and is reported as such — never read as a plan
 that said nothing about its tasks.
+
+**A task states its deadlines in that same block, under two names.** Where the
+block about a task says `soft_deadline` or `hard_deadline`, the value is also
+the source's word on that deadline ([§FS-022-deadlines.2.1](FS-022-deadlines.md#21-a-source-states-it-under-two-keys)): an RFC 3339 instant,
+or a bare date read as the end of that day in UTC. It stays in `meta` as well,
+so a selector already keying off it keeps matching. A value that does not read
+as a time is not carried as a deadline, and is noted with the store's answer,
+naming the task, the key and the text, as a dropped key is.
 
 **A workspace ephor makes gets a store.** Where ephor creates a branch
 workspace ([§FS-004-quick-actions.7](FS-004-quick-actions.md#7-a-workspace-that-is-not-there-is-offered-the-checkout)) it initializes one there, so the first

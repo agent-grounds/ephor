@@ -85,6 +85,9 @@ impl Site {
             .current_dir(&self.dir)
             .env("PATH", path)
             .env("XDG_STATE_HOME", self.dir.join("state"))
+            // The reader's deadlines are theirs too: the scratch site keeps
+            // its own, or none (§FS-022-deadlines.5.1).
+            .env("XDG_DATA_HOME", self.dir.join("data"))
             .env("EPHOR_REGISTRY", self.dir.join("registry.json"))
             .env("EPHOR_STATUS_CONFIG", self.dir.join("status.json"))
             // A scratch run must not read the reader's own secrets, and has

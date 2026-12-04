@@ -1175,6 +1175,10 @@ pub struct Overview {
     /// (§FS-021-monitors.20.1, §FS-019-waiting.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub monitors: Option<crate::monitors::counts::Counts>,
+    /// How many matters shown are due, by where their deadline stands;
+    /// absent where none is (§FS-019-waiting.3, §FS-022-deadlines.4.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadlines: Option<crate::deadline::Due>,
 }
 
 /// What the reader decided today, from ephor's own records of processing

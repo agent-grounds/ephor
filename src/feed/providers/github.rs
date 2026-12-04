@@ -20,7 +20,7 @@ use crate::error::{EphorError, Result};
 use crate::feed::config::ActionConfig;
 use crate::feed::gate::Scope;
 use crate::feed::model::Item;
-use crate::feed::provider::{run_capture, run_json, ProviderContext, ProviderError};
+use crate::feed::provider::{run_capture, run_json, run_said, ProviderContext, ProviderError};
 use crate::feed::react::emoji_for_content;
 
 use super::shell_quote;
@@ -395,19 +395,29 @@ const PAGE: u32 = 100;
 /// `selection` is the node body, spliced in once per search; `limit` is the
 /// most each search returns, paged where it is more than a connection gives at
 /// once. Answers come back per alias, in the order the forge returned them.
+///
+/// A forge that will not give a row's milestone, a token without the right to
+/// read it, answers the field as null with an error beside it and `gh` exits
+/// non-zero. The row is still the row: it is kept, it states no deadline from
+/// a milestone, and the refusal is said as a note rather than failing every
+/// search with it (§FS-022-deadlines.2.1). Any other error fails the search.
 pub(crate) fn search(
     host: Option<&str>,
     searches: &[Search],
     selection: &str,
     limit: u32,
     timeout: Duration,
-) -> std::result::Result<HashMap<String, Vec<Value>>, ProviderError> {
+) -> std::result::Result<Searched, ProviderError> {
     let mut collected: HashMap<String, Vec<Value>> = searches
         .iter()
         .map(|search| (search.alias.clone(), Vec::new()))
         .collect();
+    let mut unread: Vec<String> = Vec::new();
     if searches.is_empty() || limit == 0 {
-        return Ok(collected);
+        return Ok(Searched {
+            found: collected,
+            notes: Vec::new(),
+        });
     }
 
     // Alias -> where its next page starts. Present means "still wanted": a
@@ -436,8 +446,22 @@ pub(crate) fn search(
 
         let mut command = gh_command(host);
         command.args(["api", "graphql", "-f", &format!("query={{{fields}}}")]);
-        let response = run_json(command, timeout, false)?;
-        if let Some(message) = graphql_error(&response) {
+        let said = run_said(command, timeout)?;
+        let response = match said.json() {
+            Ok(response) => response,
+            Err(_) if !said.status.success() => return Err(said.failure()),
+            Err(invalid) => return Err(invalid),
+        };
+        let errors = response
+            .get("errors")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if !errors.is_empty() && errors.iter().all(about_milestone) {
+            unread.extend(errors.iter().map(error_message));
+        } else if !said.status.success() {
+            return Err(said.failure());
+        } else if let Some(message) = graphql_error(&response) {
             return Err(ProviderError(format!("search failed: {message}")));
         }
 
@@ -478,7 +502,57 @@ pub(crate) fn search(
         }
     }
 
-    Ok(collected)
+    Ok(Searched {
+        found: collected,
+        notes: milestones_unread(&unread).into_iter().collect(),
+    })
+}
+
+/// What [`search`] found, per alias, and what it says at refresh of what the
+/// forge would not give.
+pub(crate) struct Searched {
+    pub found: HashMap<String, Vec<Value>>,
+    pub notes: Vec<String>,
+}
+
+/// Whether a GraphQL error is about a row's milestone alone: a field on a row
+/// the forge gave, which leaves the row whole (§FS-022-deadlines.2.1).
+fn about_milestone(error: &Value) -> bool {
+    error
+        .get("path")
+        .and_then(Value::as_array)
+        .is_some_and(|path| path.iter().any(|part| part.as_str() == Some("milestone")))
+}
+
+/// An error's own words.
+fn error_message(error: &Value) -> String {
+    error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("the forge reported an error with no message")
+        .to_string()
+}
+
+/// The note for the rows whose milestone the forge would not give, one error
+/// each, saying why once per distinct reason; None where it gave every one.
+fn milestones_unread(unread: &[String]) -> Option<String> {
+    let mut why: Vec<&str> = Vec::new();
+    for message in unread {
+        if !why.contains(&message.as_str()) {
+            why.push(message);
+        }
+    }
+    match unread.len() {
+        0 => None,
+        1 => Some(format!(
+            "the milestone of 1 row could not be read ({}); it is listed with no deadline from one",
+            why.join("; ")
+        )),
+        rows => Some(format!(
+            "the milestone of {rows} rows could not be read ({}); they are listed with no deadline from one",
+            why.join("; ")
+        )),
+    }
 }
 
 /// One aliased search as a GraphQL field. Everything a caller controls — the
@@ -582,6 +656,141 @@ pub(crate) fn parse_github_time(value: &Value) -> chrono::DateTime<chrono::Utc> 
         .unwrap_or_else(chrono::Utc::now)
 }
 
+/// Which deadline the due date of the milestone an issue or a pull request
+/// sits in is (§FS-001-forge-interface.1): the hard one, unless the source's
+/// block says `"milestone_due": "soft"`, or `"off"` for none. A milestone's
+/// due date is the date a project gave the work in it, so it is read as one
+/// without being asked; `off` is how a project whose milestones are only a
+/// plan says so, and then no milestone is asked for at all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum MilestoneDue {
+    Soft,
+    #[default]
+    Hard,
+    Off,
+}
+
+impl<'de> serde::Deserialize<'de> for MilestoneDue {
+    /// Refused at load in words, naming the key and the three words it
+    /// takes: any other value would leave the reader guessing which deadline a
+    /// milestone was taken for.
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        match word.as_str() {
+            "soft" => Ok(MilestoneDue::Soft),
+            "hard" => Ok(MilestoneDue::Hard),
+            "off" => Ok(MilestoneDue::Off),
+            other => Err(serde::de::Error::custom(format!(
+                "`milestone_due` '{other}' is not a word ephor reads: write \"hard\", \"soft\", \
+                 or \"off\" so that no milestone is read as a deadline"
+            ))),
+        }
+    }
+}
+
+/// What a search asks of the milestone a row sits in: its title, which says
+/// why the date is there, and its due date. One object on a row the search
+/// already returns, so asking adds no request and no point of the graph's
+/// meter (§FS-001-forge-interface.8.3).
+pub(crate) const MILESTONE: &str = "milestone{title dueOn}";
+
+/// What a milestone says about a row's deadline, for the wire type: its due
+/// date under the deadline the block names, and why, in the words the timing
+/// reading repeats (§FS-022-deadlines.2.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct MilestoneSaid {
+    pub soft: Option<String>,
+    pub hard: Option<String>,
+    pub reason: Option<String>,
+}
+
+impl MilestoneSaid {
+    /// Write what the milestone said into a report's `raw` under the names a
+    /// source states a deadline and its reason by (§FS-022-deadlines.2.1),
+    /// for a report this adapter builds itself rather than through the forge
+    /// interface's policy. A name it did not say is not written.
+    pub(crate) fn carry(self, raw: &mut Value) {
+        use crate::deadline::Which;
+        let Some(raw) = raw.as_object_mut() else {
+            return;
+        };
+        for (which, said) in [(Which::Soft, self.soft), (Which::Hard, self.hard)] {
+            if let Some(said) = said {
+                raw.insert(which.key().to_string(), Value::String(said));
+                if let Some(reason) = &self.reason {
+                    raw.insert(
+                        which.reason_key().to_string(),
+                        Value::String(reason.clone()),
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl MilestoneDue {
+    /// The search selection, asking for the milestone where it is read as a
+    /// deadline at all. `selection` is an inline fragment, so the field goes
+    /// inside its closing brace.
+    pub(crate) fn selection(self, selection: &str) -> String {
+        match (self, selection.strip_suffix('}')) {
+            (MilestoneDue::Off, _) | (_, None) => selection.to_string(),
+            (_, Some(open)) => format!("{open} {MILESTONE}}}"),
+        }
+    }
+
+    /// The fields `gh pr list --json` is asked for, the milestone among them
+    /// where it is read as a deadline: the same object the search asks for,
+    /// through the porcelain's own name for it.
+    pub(crate) fn listed(self, fields: &str) -> String {
+        match self {
+            MilestoneDue::Off => fields.to_string(),
+            _ => format!("{fields},milestone"),
+        }
+    }
+
+    /// The milestone's due date, under the deadline the block names, and the
+    /// milestone as the reason for it (§FS-022-deadlines.2.1). GitHub gives
+    /// the date as an instant, the start of that day in the zone the
+    /// milestone's owner set, and it is carried as given. A row in no
+    /// milestone, or in one with no date, says nothing; a closed milestone's
+    /// date still stands for the open work left in it.
+    pub(crate) fn said(self, found: &Value) -> MilestoneSaid {
+        let Some(due) = found
+            .pointer("/milestone/dueOn")
+            .and_then(Value::as_str)
+            .filter(|due| !due.trim().is_empty())
+            .map(String::from)
+        else {
+            return MilestoneSaid::default();
+        };
+        let reason = match found
+            .pointer("/milestone/title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            Some(title) => format!("milestone {title}"),
+            None => "milestone".to_string(),
+        };
+        match self {
+            MilestoneDue::Soft => MilestoneSaid {
+                soft: Some(due),
+                reason: Some(reason),
+                ..MilestoneSaid::default()
+            },
+            MilestoneDue::Hard => MilestoneSaid {
+                hard: Some(due),
+                reason: Some(reason),
+                ..MilestoneSaid::default()
+            },
+            MilestoneDue::Off => MilestoneSaid::default(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,6 +892,140 @@ mod tests {
         assert!(is_empty_node(&json!({})));
         assert!(!is_empty_node(&json!({ "number": 42 })));
         assert!(!is_empty_node(&Value::Null));
+    }
+
+    /// A milestone's due date is the hard deadline unless the block says
+    /// otherwise, `soft` reads it as the soft one, `off` reads none and asks
+    /// for none, and any other word is refused naming the three
+    /// (§FS-001-forge-interface.1).
+    #[test]
+    fn a_milestone_due_date_is_hard_unless_the_block_says_soft_or_off() {
+        #[derive(serde::Deserialize)]
+        struct Block {
+            #[serde(default)]
+            milestone_due: MilestoneDue,
+        }
+        let read = |block: Value| {
+            serde_json::from_value::<Block>(block)
+                .map(|block| block.milestone_due)
+                .map_err(|err| err.to_string())
+        };
+        assert_eq!(read(json!({})), Ok(MilestoneDue::Hard), "the default");
+        assert_eq!(
+            read(json!({ "milestone_due": "hard" })),
+            Ok(MilestoneDue::Hard)
+        );
+        assert_eq!(
+            read(json!({ "milestone_due": "soft" })),
+            Ok(MilestoneDue::Soft)
+        );
+        assert_eq!(
+            read(json!({ "milestone_due": "off" })),
+            Ok(MilestoneDue::Off)
+        );
+        let refused = read(json!({ "milestone_due": "firm" })).expect_err("three words read");
+        assert!(refused.contains("`milestone_due` 'firm'"), "{refused}");
+        assert!(refused.contains(r#""hard", "soft", or "off""#), "{refused}");
+    }
+
+    /// The milestone is asked for, title and date, wherever it is read, as
+    /// one more field of the node already selected; `off` leaves the
+    /// selection as it was (§FS-001-forge-interface.8.3).
+    #[test]
+    fn the_milestone_rides_in_the_selection_unless_it_is_off() {
+        let node = "... on Issue{number title}";
+        for due in [MilestoneDue::Hard, MilestoneDue::Soft] {
+            assert_eq!(
+                due.selection(node),
+                "... on Issue{number title milestone{title dueOn}}"
+            );
+            assert_eq!(due.listed("number,title,url"), "number,title,url,milestone");
+        }
+        assert_eq!(MilestoneDue::Off.selection(node), node);
+        assert_eq!(
+            MilestoneDue::Off.listed("number,title,url"),
+            "number,title,url"
+        );
+    }
+
+    /// §FS-022-deadlines.2.1: an error about a row's milestone alone leaves
+    /// the row whole, and the refusals are said once, counted by row; any
+    /// other error is not about the milestone.
+    #[test]
+    fn a_refused_milestone_is_a_note_and_any_other_error_is_not() {
+        let refused = json!({ "type": "FORBIDDEN", "path": ["q0", "nodes", 1, "milestone"],
+                             "message": "Resource not accessible by integration" });
+        assert!(about_milestone(&refused));
+        assert!(!about_milestone(
+            &json!({ "path": ["q0", "nodes", 1, "title"] })
+        ));
+        assert!(!about_milestone(
+            &json!({ "message": "API rate limit exceeded" })
+        ));
+        assert_eq!(milestones_unread(&[]), None);
+        let why = error_message(&refused);
+        assert_eq!(
+            milestones_unread(&[why.clone()]).as_deref(),
+            Some(
+                "the milestone of 1 row could not be read (Resource not accessible by \
+                 integration); it is listed with no deadline from one"
+            )
+        );
+        assert_eq!(
+            milestones_unread(&[why.clone(), why]).as_deref(),
+            Some(
+                "the milestone of 2 rows could not be read (Resource not accessible by \
+                 integration); they are listed with no deadline from one"
+            )
+        );
+    }
+
+    /// The due date goes under the deadline the block names, as GitHub gives
+    /// the instant, with the milestone's title as the reason; a row in no
+    /// milestone, or in one with no date, says nothing; a closed milestone's
+    /// date still stands (§FS-022-deadlines.2.1).
+    #[test]
+    fn the_due_date_goes_under_the_deadline_named_with_the_milestone_as_its_reason() {
+        let found = json!({ "milestone": {
+            "title": "v0.9", "dueOn": "2026-12-10T07:00:00Z", "state": "CLOSED"
+        } });
+        let at = Some("2026-12-10T07:00:00Z".to_string());
+        let why = Some("milestone v0.9".to_string());
+        assert_eq!(
+            MilestoneDue::Hard.said(&found),
+            MilestoneSaid {
+                soft: None,
+                hard: at.clone(),
+                reason: why.clone()
+            }
+        );
+        assert_eq!(
+            MilestoneDue::Soft.said(&found),
+            MilestoneSaid {
+                soft: at,
+                hard: None,
+                reason: why
+            }
+        );
+        assert_eq!(MilestoneDue::Off.said(&found), MilestoneSaid::default());
+
+        for silent in [
+            json!({}),
+            json!({ "milestone": null }),
+            json!({ "milestone": { "title": "someday", "dueOn": null } }),
+        ] {
+            assert_eq!(
+                MilestoneDue::Hard.said(&silent),
+                MilestoneSaid::default(),
+                "{silent}"
+            );
+        }
+        // A milestone whose title did not come back is still the reason.
+        let untitled = json!({ "milestone": { "dueOn": "2026-12-10T00:00:00Z" } });
+        assert_eq!(
+            MilestoneDue::Hard.said(&untitled).reason.as_deref(),
+            Some("milestone")
+        );
     }
 
     /// A refusal is reported rather than read as an empty answer

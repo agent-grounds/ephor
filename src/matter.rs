@@ -810,6 +810,13 @@ impl Matter {
                     .any(|discussion| discussion.needs_response))
     }
 
+    /// The deadlines in force on this matter, as the reading annotated them
+    /// (§FS-022-deadlines.9): the same read [`Item::deadlines`] makes of the
+    /// row.
+    pub fn deadlines(&self) -> crate::deadline::Deadlines {
+        crate::deadline::Deadlines::of_raw(&self.raw)
+    }
+
     /// The work is over (§FS-003-feed-categories.2) — the same question the
     /// row's own renderer asks, asked of the model.
     pub fn is_finished(&self) -> bool {
@@ -1021,6 +1028,29 @@ fn merge_raw(winner: Value, loser: Value) -> Value {
     // passthrough as well as in the model, for as long as the surfaces still
     // read them from here.
     let threads = union_threads(kept.get("threads"), other.get("threads"));
+    // A deadline is the one fact where the fuller report is not the better
+    // witness: the earlier readable time stands, deadline by deadline
+    // (§FS-022-deadlines.2.5). Why a source states it goes with it, from the
+    // report whose time stands, so the reason a row gives is never another
+    // report's (§FS-022-deadlines.2.1).
+    use crate::deadline::Which;
+    let deadlines: Vec<(Which, Option<Value>, Option<Value>)> = [Which::Soft, Which::Hard]
+        .into_iter()
+        .map(|which| {
+            let (key, why) = (which.key(), which.reason_key());
+            // Where neither reads, the winner's word is kept, to be listed as
+            // what did not read (§FS-022-deadlines.6.4).
+            let from = match loser_stands(kept.get(key), other.get(key)) {
+                Some(true) => &other,
+                Some(false) => &kept,
+                None if kept.contains_key(key) => &kept,
+                None => &other,
+            };
+            let said = from.get(key).cloned();
+            let reason = said.as_ref().and(from.get(why).cloned());
+            (which, said, reason)
+        })
+        .collect();
     for (key, value) in other {
         // What the winner has, the winner keeps; the rest is what only the
         // other report knew.
@@ -1029,12 +1059,38 @@ fn merge_raw(winner: Value, loser: Value) -> Value {
     if !threads.is_empty() {
         kept.insert("threads".to_string(), Value::Array(threads));
     }
+    for (which, said, reason) in deadlines {
+        if let Some(said) = said {
+            kept.insert(which.key().to_string(), said);
+        }
+        match reason {
+            Some(reason) => kept.insert(which.reason_key().to_string(), reason),
+            None => kept.remove(which.reason_key()),
+        };
+    }
     if !merged.is_empty() {
         kept.insert("reasons".to_string(), serde_json::json!(merged));
         // Merged with a fuller report, this is no longer only a notice.
         kept.remove("notice");
     }
     Value::Object(kept)
+}
+
+/// Whose word on one deadline stands of two reports of one matter: the
+/// loser's where its readable time is the earlier, or the only one that reads;
+/// None where neither reads (§FS-022-deadlines.2.5).
+fn loser_stands(winner: Option<&Value>, loser: Option<&Value>) -> Option<bool> {
+    let read = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(crate::deadline::read_source)
+    };
+    match (read(winner), read(loser)) {
+        (Some(kept), Some(other)) => Some(other < kept),
+        (Some(_), None) => Some(false),
+        (None, Some(_)) => Some(true),
+        (None, None) => None,
+    }
 }
 
 /// The subject keys a matter refers to: ticket keys it names, in its title
@@ -2053,5 +2109,104 @@ mod tests {
         let (release, hotfix) = (branch("release/2"), branch("hotfix/2"));
         assert_ne!(release.subject(), hotfix.subject());
         assert_eq!(merge(vec![release, hotfix]).len(), 2);
+    }
+
+    /// Where two reports of one matter state a deadline, the earlier readable
+    /// time stands, deadline by deadline, whichever report is the fuller
+    /// (§FS-022-deadlines.2.5).
+    #[test]
+    fn the_earlier_deadline_of_two_reports_stands() {
+        let rich = report(
+            "github-prs",
+            "github-prs:acme/widget#42",
+            json!({
+                "repo": "acme/widget",
+                "branch": "you/ABC-42",
+                "soft_deadline": "2026-12-20",
+                "hard_deadline": "next tuesday"
+            }),
+        );
+        let mut thin = report(
+            "github-threads",
+            "github-threads:acme/widget#42",
+            json!({
+                "repo": "acme/widget",
+                "soft_deadline": "2026-12-10T12:00:00Z",
+                "hard_deadline": "2026-12-24"
+            }),
+        );
+        thin.role = None;
+        thin.state = None;
+        let merged = merge(vec![rich.clone(), thin.clone()]);
+        assert_eq!(
+            merged[0].source, "github-prs",
+            "the fuller report is the row"
+        );
+        assert_eq!(
+            merged[0].raw[crate::deadline::SOFT],
+            "2026-12-10T12:00:00Z",
+            "the thinner report's earlier time stands"
+        );
+        assert_eq!(
+            merged[0].raw[crate::deadline::HARD],
+            "2026-12-24",
+            "a time that reads stands over one that does not"
+        );
+        let mut silent = thin.clone();
+        silent.raw = json!({ "repo": "acme/widget" });
+        let merged = merge(vec![rich.clone(), silent]);
+        assert_eq!(merged[0].raw[crate::deadline::SOFT], "2026-12-20");
+        assert_eq!(
+            merged[0].raw[crate::deadline::HARD],
+            "next tuesday",
+            "where nothing reads, the fuller report's word is kept to be said"
+        );
+
+        // Why the source states a date goes with that date, from the report
+        // whose time stands: never another report's reason, and never the
+        // reason for the other deadline.
+        use crate::deadline::{HARD_REASON, SOFT_REASON};
+        let mut said = rich;
+        said.raw = json!({ "repo": "acme/widget", "hard_deadline": "2026-12-24",
+                           "hard_deadline_reason": "milestone v0.9" });
+        let mut earlier = thin;
+        earlier.raw = json!({ "repo": "acme/widget", "hard_deadline": "2026-12-12" });
+        let merged = merge(vec![said.clone(), earlier.clone()]);
+        assert_eq!(merged[0].raw[crate::deadline::HARD], "2026-12-12");
+        assert!(
+            merged[0].raw.get(HARD_REASON).is_none(),
+            "the earlier time came with no reason: {}",
+            merged[0].raw
+        );
+        earlier.raw[HARD_REASON] = json!("release 2.0");
+        let merged = merge(vec![said.clone(), earlier.clone()]);
+        assert_eq!(merged[0].raw[HARD_REASON], "release 2.0");
+        earlier.raw = json!({ "repo": "acme/widget", "hard_deadline": "2027-01-10",
+                              "hard_deadline_reason": "release 2.0" });
+        let merged = merge(vec![said.clone(), earlier.clone()]);
+        assert_eq!(merged[0].raw[crate::deadline::HARD], "2026-12-24");
+        assert_eq!(merged[0].raw[HARD_REASON], "milestone v0.9");
+        // One report's milestone gives the hard deadline and another states
+        // only a soft one: the milestone explains the hard deadline alone.
+        earlier.raw = json!({ "repo": "acme/widget", "soft_deadline": "2026-12-08" });
+        let merged = merge(vec![earlier, said]);
+        assert_eq!(merged[0].raw[crate::deadline::SOFT], "2026-12-08");
+        assert_eq!(merged[0].raw[HARD_REASON], "milestone v0.9");
+        assert!(
+            merged[0].raw.get(SOFT_REASON).is_none(),
+            "the soft deadline is not the milestone's: {}",
+            merged[0].raw
+        );
+    }
+
+    /// A deadline is not part of what a reader would notice moved: a matter
+    /// whose deadline changes is not unread for that alone; its crossings are
+    /// (§FS-022-deadlines.4.4, §FS-022-deadlines.4.1).
+    #[test]
+    fn a_deadline_does_not_move_the_fingerprint() {
+        let quiet = Matter::of_item(&item(json!({})));
+        let due = Matter::of_item(&item(json!({ "hard_deadline": "2026-12-10" })));
+        assert_eq!(quiet.fingerprint, due.fingerprint);
+        assert_eq!(due.deadlines(), crate::deadline::Deadlines::default());
     }
 }

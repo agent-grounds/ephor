@@ -400,9 +400,10 @@ impl MonitorsScreen {
 impl super::App {
     /// Open the Monitors page over whatever is on screen, or close it back
     /// to where the reader was (§FS-021-monitors.18.1). Over the operations
-    /// board or the burn page, the page keeps that page to close back to,
-    /// and leaves the slot holding what that page opened over; the board or
-    /// the burn page opened from the page replaces it.
+    /// board, the burn page or the Timing page (§FS-022-deadlines.8), the
+    /// page keeps that page to close back to, and leaves the slot holding
+    /// what that page opened over; the board, the burn page or the Timing
+    /// page opened from the page replaces it.
     pub(super) fn toggle_monitors(&mut self) {
         if matches!(self.screen, Screen::Monitors(_)) {
             self.close_monitors();
@@ -415,7 +416,7 @@ impl super::App {
         self.monitors_ticked_at = std::time::Instant::now();
         let previous = std::mem::replace(&mut self.screen, screen);
         match previous {
-            Screen::Operations(_) | Screen::Burn(_) => {
+            Screen::Operations(_) | Screen::Burn(_) | Screen::Timing(_) => {
                 if let Screen::Monitors(page) = &mut self.screen {
                     page.over = Some(Box::new(previous));
                 }
@@ -436,6 +437,9 @@ impl super::App {
             Some(screen) => *screen,
             None => self.saved.take().unwrap_or_else(|| self.home_screen()),
         };
+        // A Timing page kept under this one missed every reading taken while
+        // it was covered, a crossing's among them (§FS-022-deadlines.8).
+        self.reload_timing();
     }
 
     /// Take the page again under the window it now asks for, and the open

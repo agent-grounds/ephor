@@ -2051,6 +2051,31 @@ mod tests {
         }
     }
 
+    /// A deadline is a prose field and a branch may not be named after it: the
+    /// reader may move it while the work is open, so it is no field a branch
+    /// template may name, and refused as that on every matter rather than
+    /// quietly withholding the entry from one without a deadline
+    /// (§FS-005-dispatch.8.2).
+    #[test]
+    fn a_branch_template_naming_a_deadline_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let placement = placement(tmp.path(), Some("{project_root}/{branch}"));
+        let mut due = issue();
+        due.raw["deadline"] = json!({ "hard": { "at": "2026-12-10T22:59:59Z", "by": "source" } });
+        for name in crate::work::dossier::DEADLINE_FIELDS {
+            let template = format!("due/{{{name}}}");
+            for matter in [&issue(), &due] {
+                assert_eq!(why_not_served(&placement, matter, &template), None);
+                let why = minted(&placement, matter, &template).unwrap_err();
+                assert!(
+                    why.contains(&format!("{{{name}}}"))
+                        && why.contains("not a field a branch template may name"),
+                    "{why}"
+                );
+            }
+        }
+    }
+
     /// A template that renders a name git will not take is refused by name
     /// too, before anything is made: git's own answer comes from inside the
     /// making, and by then the directories leading to the workspace are there

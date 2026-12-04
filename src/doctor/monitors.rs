@@ -24,7 +24,9 @@ pub fn overdue(registry_doc: &Value, config: &StatusConfig, projects: &[String])
             continue;
         };
         let placement = crate::branches::Placement::load(registry_doc, project);
-        let feed = cache::load_feed(project).ok().flatten();
+        // As the refresh left it: whether the slot failed is no fact of the
+        // reader's deadlines (§FS-022-deadlines.5.4).
+        let feed = cache::read_feed(project).ok().flatten();
         for id in known::overdue(
             &Store::of(project),
             placement.as_ref(),

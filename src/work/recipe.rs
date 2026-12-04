@@ -17,6 +17,10 @@ use serde_json::Value;
 use crate::feed::gate::Gate;
 use crate::feed::model::{Awaiting, Item, ItemKind, ItemRole};
 
+#[path = "deadline_ask.rs"]
+mod deadline_ask;
+pub use deadline_ask::DeadlineAsk;
+
 /// The work half of the feed configuration.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -902,6 +906,12 @@ pub struct Selector {
     /// does not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behind_upstream: Option<bool>,
+    /// How close the matter's deadline in force must be
+    /// (§FS-005-dispatch.31.3): `{"hard": "3d"}` holds where the hard deadline
+    /// is three days away or less, or has passed. The one field asked against
+    /// the clock, which is why [`Selector::explain_at`] takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DeadlineAsk>,
 }
 
 /// What a selector asks about that the item does not carry: facts measured in
@@ -921,7 +931,13 @@ impl Selector {
     /// language selects menu offers, whoever wrote them
     /// (§FS-006-project-interface.9).
     pub fn matches(&self, item: &Item, facts: &Facts) -> bool {
-        self.explain(item, facts).is_empty()
+        self.matches_at(item, facts, Utc::now())
+    }
+
+    /// [`Selector::matches`] asked at `now`, which only a `deadline` reads
+    /// (§FS-005-dispatch.31.3).
+    pub fn matches_at(&self, item: &Item, facts: &Facts, now: DateTime<Utc>) -> bool {
+        self.explain_at(item, facts, now).is_empty()
     }
 
     /// The explain-capable companion to [`Selector::matches`]: every field
@@ -930,6 +946,12 @@ impl Selector {
     /// `true` — this decides nothing `matches` did not already decide, it
     /// only says why where `matches` only said no.
     pub fn explain(&self, item: &Item, facts: &Facts) -> Vec<Refusal> {
+        self.explain_at(item, facts, Utc::now())
+    }
+
+    /// [`Selector::explain`] asked at `now`: the moment a `deadline` is
+    /// measured from (§FS-005-dispatch.31.3).
+    pub fn explain_at(&self, item: &Item, facts: &Facts, now: DateTime<Utc>) -> Vec<Refusal> {
         let mut refusals = Vec::new();
         if let Some(want) = self.behind {
             match facts.behind {
@@ -1052,6 +1074,13 @@ impl Selector {
             refusals.push(refusal);
         }
         if let Some(refusal) = said_about(&self.meta, item) {
+            refusals.push(refusal);
+        }
+        if let Some(refusal) = self
+            .deadline
+            .as_ref()
+            .and_then(|ask| ask.refusal(item, now))
+        {
             refusals.push(refusal);
         }
         refusals
@@ -1369,6 +1398,33 @@ impl Recipe {
                  in as 'brief_file'",
                 self.id
             )
+        })
+    }
+
+    /// Why this recipe's `branch`, `root` or `brief_file` cannot be rendered
+    /// into a path: it names a deadline, which the reader may move while the
+    /// work is open (§FS-005-dispatch.8.2). Asked where the configuration
+    /// loads, beside [`Recipe::without_a_brief`] and for its reason; a dispatch
+    /// that meets such a template refuses it too, because the half a path is
+    /// rendered from carries no deadline.
+    pub fn path_naming_a_deadline(&self) -> Option<String> {
+        [
+            ("branch", &self.branch),
+            ("root", &self.root),
+            ("brief_file", &self.brief_file),
+        ]
+        .into_iter()
+        .find_map(|(field, template)| {
+            let template = template.as_deref()?;
+            let name = crate::work::dossier::named(template)
+                .into_iter()
+                .find(|name| crate::work::dossier::DEADLINE_FIELDS.contains(&name.as_str()))?;
+            Some(format!(
+                "recipe '{}' names {{{name}}} in its '{field}' template '{template}': a deadline \
+                 may move while the work is open, so a path may not name it — name it in the \
+                 brief instead",
+                self.id
+            ))
         })
     }
 
@@ -2000,6 +2056,9 @@ mod tests {
             labels: None,
             blocked_by: None,
             messages,
+            soft_deadline: None,
+            hard_deadline: None,
+            deadline_reason: None,
         };
         crate::forge::policy::issue_item(
             "github-issues",
@@ -2563,6 +2622,34 @@ mod tests {
         let why = silent.without_a_brief().expect("it asks for nothing");
         assert!(why.contains("desires"), "{why}");
         assert!(why.contains("brief_file"), "{why}");
+    }
+
+    /// A deadline is a prose field, and a recipe whose `branch`, `root` or
+    /// `brief_file` names one is refused by name where it is read
+    /// (§FS-005-dispatch.8.2). Its brief names it freely.
+    #[test]
+    fn a_recipe_whose_path_names_a_deadline_is_refused_by_name() {
+        for (field, template) in [
+            ("branch", "due/{hard_deadline}"),
+            ("root", "{root}/{soft_deadline}"),
+            ("brief_file", "{root}/briefs/{hard_deadline}.md"),
+        ] {
+            let mut written = json!({ "id": "due", "description": "d", "brief": "b" });
+            written[field] = json!(template);
+            let recipe: Recipe = serde_json::from_value(written).unwrap();
+            let why = recipe.path_naming_a_deadline().expect(field);
+            assert!(why.contains("recipe 'due'"), "{why}");
+            assert!(
+                why.contains(&format!("'{field}' template '{template}'")),
+                "{why}"
+            );
+        }
+        let prose: Recipe = serde_json::from_value(json!({
+            "id": "due", "description": "d", "brief": "ship by {hard_deadline}",
+            "branch": "due/{number}"
+        }))
+        .unwrap();
+        assert_eq!(prose.path_naming_a_deadline(), None);
     }
 
     /// Nothing ephor ships names a file of its own: a project that gained a

@@ -463,6 +463,14 @@ impl TryFrom<RawAction> for ActionConfig {
         {
             return Err(format!("action {named} asks for work, and {why}"));
         }
+        // A path is rendered from what stays put while the work is open, and a
+        // deadline may move (§FS-005-dispatch.8.2).
+        if let Some(why) = agent
+            .as_ref()
+            .and_then(crate::work::recipe::Recipe::path_naming_a_deadline)
+        {
+            return Err(format!("action {named} asks for work, and {why}"));
+        }
         Ok(ActionConfig {
             id: raw.id,
             icon: raw.icon,
@@ -571,6 +579,37 @@ pub struct Defaults {
     /// reader, or the whole feed. Any other value is refused at load.
     #[serde(default)]
     pub start_screen: StartScreen,
+    /// How far ahead a hard deadline counts as near (§FS-022-deadlines.3.1):
+    /// written `"3d"`, a whole number and `h`, `d` or `w`. Zero means never
+    /// near. Anything else is refused at load.
+    #[serde(
+        default = "crate::deadline::near_default",
+        deserialize_with = "deserialize_near"
+    )]
+    pub deadline_near: chrono::TimeDelta,
+}
+
+/// `defaults.deadline_near`, read as every length in the configuration is
+/// read (§FS-022-deadlines.3.1), and refused with the sentence that says how
+/// to write one.
+fn deserialize_near<'de, D>(deserializer: D) -> std::result::Result<chrono::TimeDelta, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use crate::interval::Unit;
+    let written = Value::deserialize(deserializer)?;
+    written
+        .as_str()
+        .and_then(|text| crate::interval::read(text, &[Unit::Hour, Unit::Day, Unit::Week]).ok())
+        .ok_or_else(|| {
+            let text = written
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| written.to_string());
+            serde::de::Error::custom(format!(
+                "defaults.deadline_near '{text}' is not a length ephor reads: write a whole number and h, d or w, such as 3d"
+            ))
+        })
 }
 
 /// Which screen the interface opens on (§FS-019-waiting.5).
@@ -605,6 +644,7 @@ impl Default for Defaults {
             browser: None,
             window: None,
             start_screen: StartScreen::default(),
+            deadline_near: crate::deadline::near_default(),
         }
     }
 }
@@ -841,6 +881,29 @@ mod tests {
         assert!(silent.contains("brief_file"), "{silent}");
     }
 
+    /// An entry whose path names a deadline is refused where the
+    /// configuration loads, as a recipe is: a deadline may move while the work
+    /// is open, so only the brief may name it (§FS-005-dispatch.8.2).
+    #[test]
+    fn an_entry_whose_path_names_a_deadline_is_refused() {
+        let refused = serde_json::from_value::<ActionConfig>(serde_json::json!({
+            "id": "due", "icon": "◆", "description": "d",
+            "branch": "due/{soft_deadline}",
+            "agent": { "brief": "Ship {title} by {hard_deadline}." }
+        }))
+        .unwrap_err()
+        .to_string();
+        assert!(refused.contains("asks for work"), "{refused}");
+        assert!(refused.contains("{soft_deadline}"), "{refused}");
+        assert!(refused.contains("'branch'"), "{refused}");
+
+        serde_json::from_value::<ActionConfig>(serde_json::json!({
+            "id": "due", "icon": "◆", "description": "d",
+            "agent": { "brief": "Ship {title} by {hard_deadline}." }
+        }))
+        .expect("the brief may name it");
+    }
+
     /// An entry runs a command, asks for work, or lays down a workflow —
     /// exactly one, refused where the person can still see what they wrote
     /// (§FS-005-dispatch.1, §FS-005-dispatch.19). And work needs a name: the
@@ -1047,6 +1110,55 @@ mod tests {
         .to_string();
         assert!(on_agent.contains("inside 'agent'"), "{on_agent}");
     }
+
+    /// How far ahead a hard deadline counts as near: three days unless the
+    /// site says, `0h` for never, and anything else refused with the sentence
+    /// that says how to write one (§FS-022-deadlines.3.1).
+    #[test]
+    fn deadline_near_is_a_length_and_anything_else_is_refused() {
+        let near = |defaults: serde_json::Value| {
+            serde_json::from_value::<StatusConfig>(serde_json::json!({
+                "defaults": defaults, "projects": {}
+            }))
+            .map(|config| config.defaults.deadline_near)
+            .map_err(|err| err.to_string())
+        };
+        assert_eq!(near(serde_json::json!({})), Ok(chrono::TimeDelta::days(3)));
+        assert_eq!(
+            Defaults::default().deadline_near,
+            chrono::TimeDelta::days(3)
+        );
+        assert_eq!(
+            near(serde_json::json!({ "deadline_near": "12h" })),
+            Ok(chrono::TimeDelta::hours(12))
+        );
+        assert_eq!(
+            near(serde_json::json!({ "deadline_near": "2w" })),
+            Ok(chrono::TimeDelta::weeks(2))
+        );
+        assert_eq!(
+            near(serde_json::json!({ "deadline_near": "0h" })),
+            Ok(chrono::TimeDelta::zero())
+        );
+        for written in [
+            serde_json::json!("soon"),
+            serde_json::json!("90m"),
+            serde_json::json!("-1d"),
+            serde_json::json!(3),
+        ] {
+            let refused = near(serde_json::json!({ "deadline_near": written })).unwrap_err();
+            let text = written
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| written.to_string());
+            assert!(
+                refused.contains(&format!(
+                    "defaults.deadline_near '{text}' is not a length ephor reads: write a whole number and h, d or w, such as 3d"
+                )),
+                "{refused}"
+            );
+        }
+    }
 }
 
 // §FS-001-forge-interface.9: retain the configured identity in saved operations
@@ -1172,6 +1284,13 @@ pub fn load_config() -> Result<StatusConfig> {
         // this one stops the next reading of anything in front of the person
         // who has just edited this file (§FS-005-dispatch.34.1).
         if let Some(why) = recipe.without_a_brief() {
+            return Err(registry_error(format!(
+                "Feed config {where_} has a recipe that is refused: {why}"
+            )));
+        }
+        // A path is rendered from what stays put while the work is open, and a
+        // deadline may move (§FS-005-dispatch.8.2).
+        if let Some(why) = recipe.path_naming_a_deadline() {
             return Err(registry_error(format!(
                 "Feed config {where_} has a recipe that is refused: {why}"
             )));

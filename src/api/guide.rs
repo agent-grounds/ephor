@@ -26,7 +26,10 @@ pub const TOPICS: [(&str, &str); 3] = [
 ];
 
 /// The `matter` topic, in ephor's own words, with no runtime named
-/// (§FS-020-guide.3).
+/// (§FS-020-guide.3). It also tells whoever makes a source report a matter how
+/// to state its deadlines: the two keys and the two ways a time is written
+/// (§FS-022-deadlines.2.1), and that `deadline` is a name it cannot use
+/// (§FS-006-project-interface.4).
 const MATTER: &str = "\
 MATTER — what makes a matter new, and how a workflow becomes its proposal
 
@@ -60,11 +63,22 @@ any other entry that would accept the same matters:
     \"when\": { \"kinds\": [\"issue\"], \"roles\": [\"author\"] },
     \"inputs\": { \"ticket\": \"{title}\" } }
 
+A matter may carry two deadlines, each a string under its own key:
+`soft_deadline`, the time it should be done by, and `hard_deadline`, the time it
+must be: an RFC 3339 instant (2026-12-10T17:00:00+01:00) or a bare date,
+YYYY-MM-DD, meaning the end of that day in UTC. A task states them in its block
+of the plan's frontmatter, `metadata.tasks.<id>`; a status command in a matter's
+`data`, where `deadline` is ephor's and not carried, and `hard_deadline_reason`
+or `soft_deadline_reason` says why; a forge as fields of an issue or a pull
+request, a milestone's due date the hard one. What does not read is dropped,
+and `ephor timing` names it. A deadline starts no work unless a `when` asks.
+
 Commands:
   ephor actions --item <id>                    the menu, the proposal first
   ephor waiting                                New, held, and what waits on you
   ephor work process --item <id> --dry-run     what processing would lay
   ephor work dismiss --item <id> --reason <text>   record that it needs none
+  ephor timing                                 what is due, and by when
 ";
 
 /// The guide, or one topic of it (§FS-020-guide.1). With no topic, the list
@@ -149,7 +163,9 @@ mod tests {
     }
 
     /// The matter topic covers new, held, processed and the proposal, and
-    /// fits an 80-column screen (§FS-020-guide.3).
+    /// how a source states a deadline and which name in `data` is ephor's,
+    /// and fits an 80-column screen (§FS-020-guide.3, §FS-022-deadlines.2.1,
+    /// §FS-006-project-interface.4).
     #[test]
     fn the_matter_topic_says_new_processed_and_the_proposal() {
         let view = guide(&WorkConfig::default(), Some("matter")).unwrap();
@@ -163,6 +179,15 @@ mod tests {
             "ephor actions --item",
             "ephor work process --item <id> --dry-run",
             "ephor work dismiss",
+            "`soft_deadline`",
+            "`hard_deadline`",
+            "RFC 3339 instant",
+            "YYYY-MM-DD, meaning the end of that day in UTC",
+            "metadata.tasks.<id>",
+            "where `deadline` is ephor's and not carried",
+            "`hard_deadline_reason`",
+            "a milestone's due date the hard one",
+            "ephor timing",
         ] {
             assert!(view.text.contains(part), "{part} missing:\n{}", view.text);
         }

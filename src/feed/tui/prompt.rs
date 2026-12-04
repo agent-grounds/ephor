@@ -33,6 +33,9 @@ pub(crate) enum Asking {
     /// Why a new matter needs no rhei (§FS-019-waiting.7.4) — required, so
     /// an empty line records nothing.
     Dismiss(crate::feed::model::Item),
+    /// The deadlines of this matter, as `soft <when>` and `hard <when>`
+    /// (§FS-022-deadlines.8.2).
+    Deadline(crate::feed::model::Item),
 }
 
 pub(crate) struct Prompt {
@@ -68,6 +71,32 @@ impl Prompt {
     pub fn empty_submits(mut self) -> Self {
         self.empty_submits = true;
         self
+    }
+
+    /// Open holding `input`, typed on from its end: what is in force, to be
+    /// edited rather than typed again, or a line that did not read, kept
+    /// for the reader to correct (§FS-022-deadlines.8.2).
+    pub fn with_input(mut self, input: String) -> Self {
+        self.input = input;
+        self
+    }
+
+    /// What the line holds now.
+    #[cfg(test)]
+    pub fn input(&self) -> &str {
+        &self.input
+    }
+
+    /// What the prompt is titled.
+    #[cfg(test)]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// What the prompt says under the line.
+    #[cfg(test)]
+    pub fn hint(&self) -> &str {
+        &self.hint
     }
 
     pub fn handle_key(&mut self, code: KeyCode, modifiers: KeyModifiers) -> PromptOutcome {
@@ -212,6 +241,21 @@ mod tests {
             prompt.handle_key(KeyCode::Esc, KeyModifiers::NONE),
             PromptOutcome::Cancel
         ));
+    }
+
+    /// A prompt opened holding a line is typed on from its end, and sends
+    /// the whole line, so what is in force is edited rather than typed again
+    /// (§FS-022-deadlines.8.2).
+    #[test]
+    fn a_prompt_opened_holding_a_line_types_on_from_its_end() {
+        let mut prompt = asking().with_input("hard 2026-12-10".to_string());
+        assert_eq!(prompt.input(), "hard 2026-12-10");
+        prompt.handle_key(KeyCode::Char('w'), KeyModifiers::CONTROL);
+        type_in(&mut prompt, "3d");
+        match prompt.handle_key(KeyCode::Enter, KeyModifiers::NONE) {
+            PromptOutcome::Submit(words) => assert_eq!(words, "hard 3d"),
+            _ => panic!("expected the line"),
+        }
     }
 
     /// Nothing typed is nothing asked for: enter on an empty line closes the

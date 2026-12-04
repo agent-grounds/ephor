@@ -13,8 +13,11 @@ The model, a JSON file:
 
   login               the reader, for `gh api user`
   repos.<owner/name>  issues.<n>: title state closedAt updatedAt author closedBy[<pr>]
+                                  milestone
                       pulls.<n>:  title state mergedAt closedAt headRefName headOwner
-                                  updatedAt closes[<n>]
+                                  updatedAt closes[<n>] milestone
+                      milestone, on either, is {title, dueOn, state}; absent is
+                      a row in no milestone
   cut_short           head branch names whose open-pull-request list says
                       hasNextPage, as a forge does when it has more to give
   closure_errors      a message: every query that is not a feed search is
@@ -286,6 +289,14 @@ def common(obj, field, kind):
         return ("Connection", {"nodes": [], "more": False})
     if field in ("number", "title", "state", "closedAt", "mergedAt", "headRefName"):
         return obj.get(field)
+    if field == "milestone":
+        return None if obj.get("milestone") is None else ("Milestone", obj["milestone"])
+    raise Missing(None)
+
+
+def milestone(obj, field, args):
+    if field in ("title", "dueOn", "state"):
+        return obj.get(field)
     raise Missing(None)
 
 
@@ -318,6 +329,7 @@ RESOLVERS = {
     "User": plain,
     "Edge": plain,
     "HeadRepository": plain,
+    "Milestone": milestone,
 }
 
 

@@ -283,6 +283,19 @@ pub const ABILITIES: &[Ability] = &[
         keys: &["r"],
         command: "refresh --monitors-now",
     },
+    // The Timing page, opened by `T` from every screen, and `D` on any row
+    // that is a matter, there, on the overview and on Waiting
+    // (§FS-022-deadlines.8, §FS-022-deadlines.8.2).
+    Ability {
+        what: "what is due, in time order",
+        keys: &["T"],
+        command: "timing",
+    },
+    Ability {
+        what: "set, set aside or clear a matter's deadline",
+        keys: &["D"],
+        command: "deadline",
+    },
     Ability {
         what: "what a job wrote",
         keys: &["L"],

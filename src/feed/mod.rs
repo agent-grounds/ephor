@@ -5,6 +5,7 @@ pub mod age;
 pub mod cache;
 pub mod commands;
 pub mod config;
+pub mod deadline_store;
 pub mod gate;
 pub mod history;
 pub mod model;

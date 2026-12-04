@@ -58,7 +58,7 @@
     },
     "data": {
       "type": "object",
-      "description": "Free passthrough. Returns wherever the dossier's metadata goes (EPHOR_RAW, {meta.*})."
+      "description": "Free passthrough. Returns wherever the dossier's metadata goes (EPHOR_RAW, {meta.*}), save five reserved names: on a matter, soft_deadline and hard_deadline are read as the source's deadlines, soft_deadline_reason and hard_deadline_reason as its words on why it states each, and deadline is ephor's own and is not carried (FS-006-project-interface.4, FS-022-deadlines.2.1)."
     },
     "monitors": {
       "type": "array",
@@ -178,7 +178,7 @@
           "items": { "type": "string" },
           "description": "Why this is the person's: authored, engaged, cited, review-requested, assigned (FS-001-forge-interface.1)."
         },
-        "data": { "type": "object", "description": "Source passthrough." }
+        "data": { "type": "object", "description": "Source passthrough, save five reserved names: soft_deadline and hard_deadline, each an RFC 3339 instant with its offset or a YYYY-MM-DD date (the end of that day in UTC), are read as the source's deadlines; soft_deadline_reason and hard_deadline_reason, a few words each, as why it states that deadline, repeated by `ephor timing` while the deadline is in force; and deadline is ephor's own and is not carried (FS-022-deadlines.2.1)." }
       }
     },
     "discussion": {

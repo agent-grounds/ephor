@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use crate::error::Result;
 use crate::feed::cache;
 use crate::feed::model::Item;
+use crate::matter::Matter;
 
 use super::act::Sending;
 use super::{views, Session};
@@ -57,17 +58,27 @@ impl Session {
     }
 
     /// Mark rows done, remembering what each matter looked like so the row
-    /// can say what moved when it comes back (§FS-007-matters.5). The one
-    /// write behind `m` and behind an accepted settle, so the two leave the
-    /// same mark.
+    /// can say what moved when it comes back (§FS-007-matters.5), and putting
+    /// away every deadline crossing that has fired, until the next one
+    /// (§FS-022-deadlines.4.3), on a matter a project claimed and on one
+    /// nothing claimed alike. The one write behind `m` and behind an accepted
+    /// settle, so the two leave the same mark.
     pub fn mark_done(
         &mut self,
         marks: impl IntoIterator<Item = (String, DateTime<Utc>)>,
     ) -> Result<()> {
+        let clock = self.clock(Utc::now());
         for (id, updated_at) in marks {
+            let unclaimed = || {
+                self.unattributed
+                    .iter()
+                    .find(|item| item.id == id)
+                    .map(Matter::of_item)
+            };
             let mark = self
                 .matter(&id)
-                .map(|matter| cache::Mark::of(&matter))
+                .or_else(unclaimed)
+                .map(|matter| cache::Mark::of_at(&matter, clock))
                 .unwrap_or_else(|| cache::Mark::at(updated_at));
             self.resurfacing.remove(&id);
             self.seen.insert(id, mark);
@@ -310,5 +321,49 @@ esac
         let request = stored(&world.tmp.path().join("settle.json")).unwrap();
         assert_eq!(request["target"], "k-B");
         assert_eq!(request["project"], "demo");
+    }
+
+    /// A matter nothing claimed is brought back by a crossing and says so,
+    /// and `m` puts the crossing away as it does on any other row
+    /// (§FS-022-deadlines.4.1, §FS-022-deadlines.4.3).
+    #[test]
+    fn m_puts_away_the_crossing_of_a_matter_nothing_claimed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _seen = cache::use_test_seen(tmp.path().join("seen.json"));
+        let passed: DateTime<Utc> = "2026-10-08T09:00:00Z".parse().unwrap();
+        let mut item = conversation("mail", "mail:k-C");
+        item.project = String::new();
+        item.needs_response = false;
+        item.raw = json!({ "hard_deadline": passed.to_rfc3339() });
+        let mut unclaimed = vec![Matter::of_item(&item)];
+        crate::deadline::annotate(&mut unclaimed, &crate::deadline::Own::new());
+        let item = unclaimed[0].as_item();
+        let mut session = Session {
+            unattributed: vec![item.clone()],
+            ..Session::default()
+        };
+        session
+            .seen
+            .insert(item.id.clone(), cache::Mark::of(&unclaimed[0]));
+        session.recompute_resurfacing();
+        assert_eq!(
+            session.resurfacing.get(&item.id).map(String::as_str),
+            Some("⟳ the hard deadline passed")
+        );
+        let clock = session.clock(Utc::now());
+        assert_eq!(
+            cache::pending(&session.seen, &item, clock),
+            Some(crate::deadline::Crossing::Hard)
+        );
+
+        session
+            .mark_done([(item.id.clone(), item.updated_at)])
+            .unwrap();
+        assert_eq!(cache::pending(&session.seen, &item, clock), None);
+        assert!(!cache::is_unread_at(&session.seen, &item, clock));
+        let kept = stored(&tmp.path().join("seen.json")).unwrap();
+        assert_eq!(kept[&item.id]["due"], json!({ "hard": passed }));
+        session.recompute_resurfacing();
+        assert_eq!(session.resurfacing.get(&item.id), None);
     }
 }

@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::deadline::{Clock, Crossing};
 use crate::error::{EphorError, Result};
+use crate::feed::deadline_store::Store;
 use crate::feed::history::History;
 use crate::feed::model::Item;
 use crate::matter::Matter;
@@ -42,6 +44,12 @@ pub struct ProjectFeed {
     pub revision: u64,
     #[serde(default)]
     pub providers: BTreeMap<String, ProviderSlot>,
+    /// The reader's deadlines for this feed's matters
+    /// (§FS-022-deadlines.5). Attached by [`load_feed`] and never stored: the
+    /// cache holds what sources said, and this is the reader's word
+    /// (§AR-006-matters.4).
+    #[serde(skip)]
+    pub own: crate::deadline::Own,
 }
 
 /// Per-source results. A failing source keeps its last-good matters with
@@ -129,9 +137,14 @@ impl ProjectFeed {
     /// The project's matters as the reader sees them: reports of one subject
     /// merged into one matter (§FS-003-feed-categories.5), and matters that
     /// reference each other linked (§FS-007-matters.2). `providers` is ordered
-    /// by name, so the merge is the same on every read.
+    /// by name, so the merge is the same on every read. Each carries what is in
+    /// force of its deadlines, the reader's word over its source's, written
+    /// here at every reading and never stored (§FS-022-deadlines.9).
     pub fn matters(&self) -> Vec<Matter> {
-        crate::matter::link(crate::matter::merge(self.reports().cloned().collect()))
+        let mut matters =
+            crate::matter::link(crate::matter::merge(self.reports().cloned().collect()));
+        crate::deadline::annotate(&mut matters, &self.own);
+        matters
     }
 
     /// The project's items as the reader sees them: every source's report,
@@ -295,7 +308,23 @@ impl Drop for TestSeen {
     }
 }
 
+/// One project's cache, with the reader's deadlines for its matters attached
+/// (§FS-022-deadlines.5). Every reading goes through here, so a store of
+/// deadlines that does not read stops every reading and names the file
+/// (§FS-022-deadlines.5.4).
 pub fn load_feed(project_id: &str) -> Result<Option<ProjectFeed>> {
+    let Some(mut feed) = read_feed(project_id)? else {
+        return Ok(None);
+    };
+    feed.own = Store::site().for_project(project_id)?;
+    Ok(Some(feed))
+}
+
+/// One project's cache as stored, with nothing of the reader's attached: what
+/// a refresh reads, so a refresh never reads, writes or fails on the reader's
+/// deadlines (§AR-006-matters.4), and what the doctor reads to judge what that
+/// refresh left (§FS-022-deadlines.5.4).
+pub(crate) fn read_feed(project_id: &str) -> Result<Option<ProjectFeed>> {
     let path = feed_path(project_id);
     if !path.exists() {
         return Ok(None);
@@ -371,6 +400,7 @@ pub fn store_feed(feed: &ProjectFeed) -> Result<()> {
             model: MODEL,
             revision: feed.revision,
             providers: feed.providers.clone(),
+            own: Default::default(),
         })
         .unwrap(),
     )
@@ -409,7 +439,7 @@ pub fn update_if<T>(
     lock.lock().map_err(|err| {
         EphorError::Command(format!("Cannot lock {}: {err}", lock_path.display()))
     })?;
-    let mut feed = load_feed(project)?.unwrap_or_else(|| ProjectFeed {
+    let mut feed = read_feed(project)?.unwrap_or_else(|| ProjectFeed {
         project: project.to_string(),
         ..ProjectFeed::default()
     });
@@ -422,10 +452,54 @@ pub fn update_if<T>(
     Ok(Some(changed))
 }
 
+/// The deadline crossings the reader put away with a mark, each by the time
+/// of the deadline it belongs to (§FS-022-deadlines.4.3). A crossing is still
+/// pending where its deadline's time differs from the one recorded here, so a
+/// deadline moved to a new time crosses again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acked {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard: Option<DateTime<Utc>>,
+}
+
+impl Acked {
+    pub fn is_empty(&self) -> bool {
+        self.soft.is_none() && self.near.is_none() && self.hard.is_none()
+    }
+
+    /// The time the crossing was put away at, where it was.
+    pub fn get(&self, crossing: Crossing) -> Option<DateTime<Utc>> {
+        match crossing {
+            Crossing::Soft => self.soft,
+            Crossing::Near => self.near,
+            Crossing::Hard => self.hard,
+        }
+    }
+
+    /// Every crossing that has fired, put away.
+    fn of(fired: &[(Crossing, DateTime<Utc>)]) -> Acked {
+        let mut acked = Acked::default();
+        for (crossing, at) in fired {
+            match crossing {
+                Crossing::Soft => acked.soft = Some(*at),
+                Crossing::Near => acked.near = Some(*at),
+                Crossing::Hard => acked.hard = Some(*at),
+            }
+        }
+        acked
+    }
+}
+
 /// What the reader last saw of one matter. Older stores recorded only when it
 /// was read; a store that also remembers the fingerprint lets the row say what
 /// moved when the matter comes back (§FS-007-matters.5), so both shapes are
-/// read and the fuller one is written.
+/// read and the fuller one is written. Which deadline crossings were put away
+/// is recorded beside it, and a store written before deadlines reads as one
+/// that put none away (§FS-022-deadlines.4.3).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Mark {
@@ -433,16 +507,37 @@ pub enum Mark {
         read_at: DateTime<Utc>,
         #[serde(default)]
         print: crate::matter::Fingerprint,
+        #[serde(default, skip_serializing_if = "Acked::is_empty")]
+        due: Acked,
     },
     /// What a store written before fingerprints existed says.
     At(DateTime<Utc>),
 }
 
 impl Mark {
+    /// What the matter looked like when it was read. It puts away no deadline
+    /// crossing; [`Mark::of_at`] is the mark a reader's move leaves.
     pub fn of(matter: &Matter) -> Mark {
         Mark::Seen {
             read_at: matter.updated_at,
             print: matter.fingerprint.clone(),
+            due: Acked::default(),
+        }
+    }
+
+    /// [`Mark::of`], putting away every deadline crossing that has fired by
+    /// `clock.now` (§FS-022-deadlines.4.3). A finished matter has none to put
+    /// away (§FS-022-deadlines.1).
+    pub fn of_at(matter: &Matter, clock: Clock) -> Mark {
+        let due = if matter.is_finished() {
+            Acked::default()
+        } else {
+            Acked::of(&matter.deadlines().fired(clock))
+        };
+        Mark::Seen {
+            read_at: matter.updated_at,
+            print: matter.fingerprint.clone(),
+            due,
         }
     }
 
@@ -450,6 +545,16 @@ impl Mark {
         Mark::Seen {
             read_at,
             print: crate::matter::Fingerprint::default(),
+            due: Acked::default(),
+        }
+    }
+
+    /// The crossings this mark put away; none for a store from before
+    /// fingerprints.
+    pub fn acked(&self) -> Acked {
+        match self {
+            Mark::Seen { due, .. } => *due,
+            Mark::At(_) => Acked::default(),
         }
     }
 
@@ -510,6 +615,50 @@ pub fn is_unread(seen: &Seen, item: &Item) -> bool {
     }
 }
 
+/// The most severe deadline crossing that has fired and that the reader has
+/// not put away (§FS-022-deadlines.4.1). None where the matter is finished,
+/// was never read, or has no deadline in force.
+pub fn pending(seen: &Seen, item: &Item, clock: Clock) -> Option<Crossing> {
+    if item.is_finished() {
+        return None;
+    }
+    unacked(seen.get(&item.id)?, &item.deadlines(), clock)
+}
+
+fn unacked(mark: &Mark, deadlines: &crate::deadline::Deadlines, clock: Clock) -> Option<Crossing> {
+    let acked = mark.acked();
+    deadlines
+        .fired(clock)
+        .into_iter()
+        .rev()
+        .find(|(crossing, at)| acked.get(*crossing) != Some(*at))
+        .map(|(crossing, _)| crossing)
+}
+
+/// [`is_unread`], or a deadline crossing the reader has not put away: unread
+/// is per version and per crossing (§FS-003-feed-categories.2).
+pub fn is_unread_at(seen: &Seen, item: &Item, clock: Clock) -> bool {
+    is_unread(seen, item) || pending(seen, item, clock).is_some()
+}
+
+/// Why a read matter is back (§FS-007-matters.5): what moved, where it moved,
+/// and otherwise the crossing that brought it back, `⟳ the soft deadline
+/// passed` (§FS-022-deadlines.4.1).
+pub fn back(seen: &Seen, matter: &Matter, clock: Clock) -> Option<String> {
+    resurfacing(seen, matter).or_else(|| crossed(seen, matter, clock))
+}
+
+/// The deadline crossing that brought a read matter back, as its row says it:
+/// `⟳ the soft deadline passed` (§FS-022-deadlines.4.1). None where it is
+/// finished, was never read, or no crossing is pending.
+pub fn crossed(seen: &Seen, matter: &Matter, clock: Clock) -> Option<String> {
+    if matter.is_finished() {
+        return None;
+    }
+    let crossing = unacked(seen.get(matter.key.as_str())?, &matter.deadlines(), clock)?;
+    Some(format!("⟳ {}", crossing.reason()))
+}
+
 fn write_atomic(path: &PathBuf, content: &str) -> Result<()> {
     let parent = path.parent().ok_or_else(|| {
         EphorError::Command(format!("No parent directory for {}", path.display()))
@@ -564,6 +713,7 @@ mod tests {
                     },
                 ),
             ]),
+            ..ProjectFeed::default()
         };
         assert_eq!(refreshed.answering(), Some(1));
 
@@ -649,6 +799,7 @@ mod tests {
             model,
             revision: 0,
             providers: BTreeMap::new(),
+            ..ProjectFeed::default()
         };
         feed.providers.insert(
             "github-prs".to_string(),
@@ -794,6 +945,7 @@ mod tests {
                 .env("EPHOR_263_UNIT_CHILD", "1")
                 .env("HOME", root.path())
                 .env("XDG_STATE_HOME", root.path().join("state"))
+                .env("XDG_DATA_HOME", root.path().join("data"))
                 .current_dir(root.path())
                 .output()
                 .unwrap();
@@ -828,5 +980,233 @@ mod tests {
         // A change that finds nothing to write leaves the file and revision.
         assert_eq!(update_if("demo", |_| None::<()>).unwrap(), None);
         assert_eq!(load_feed("demo").unwrap().unwrap().revision, WRITERS);
+    }
+
+    /// A refresh never reads the reader's deadlines, so one store that does
+    /// not read stops every reading, names the file, and stops no refresh
+    /// (§FS-022-deadlines.5.4).
+    #[test]
+    fn a_refresh_goes_on_over_deadlines_that_do_not_read() {
+        if std::env::var_os("EPHOR_DEADLINES_UNIT_CHILD").is_none() {
+            let root = tempfile::Builder::new()
+                .prefix("ephor-deadlines-unit-")
+                .tempdir()
+                .unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "feed::cache::tests::a_refresh_goes_on_over_deadlines_that_do_not_read",
+                    "--nocapture",
+                ])
+                .env("EPHOR_DEADLINES_UNIT_CHILD", "1")
+                .env("HOME", root.path())
+                .env("XDG_STATE_HOME", root.path().join("state"))
+                .env("XDG_DATA_HOME", root.path().join("data"))
+                .current_dir(root.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("deadlines.json");
+        fs::write(&store, "{ not json").unwrap();
+        let _store = crate::feed::deadline_store::use_test_store(store.clone());
+        let wrote = update_if("demo", |feed| {
+            feed.providers
+                .insert("one".to_string(), ProviderSlot::default());
+            Some(())
+        });
+        assert_eq!(wrote.unwrap(), Some(()), "the refresh wrote its answer");
+        let refused = load_feed("demo").unwrap_err().to_string();
+        assert!(
+            refused.starts_with(&format!(
+                "Cannot read the deadlines kept at {}",
+                store.display()
+            )),
+            "{refused}"
+        );
+        assert_eq!(fs::read_to_string(&store).unwrap(), "{ not json");
+    }
+
+    /// A matter whose source states a hard deadline, `hard` days after
+    /// [`clock`]'s moment, annotated as a reading annotates it.
+    fn due(hard: i64) -> Matter {
+        let mut due = matter("github-prs:acme/widget#42");
+        due.state = Some("open".to_string());
+        due.raw = serde_json::json!({
+            "hard_deadline": (clock(0).now + chrono::TimeDelta::days(hard)).to_rfc3339()
+        });
+        let mut matters = vec![due];
+        crate::deadline::annotate(&mut matters, &crate::deadline::Own::new());
+        matters.remove(0)
+    }
+
+    /// `days` after 2026-12-04 10:00 UTC, with near three days.
+    fn clock(days: i64) -> Clock {
+        Clock {
+            now: "2026-12-04T10:00:00Z".parse::<DateTime<Utc>>().unwrap()
+                + chrono::TimeDelta::days(days),
+            near: chrono::TimeDelta::days(3),
+        }
+    }
+
+    /// What is in force is written at every reading and never stored: a feed
+    /// serializes without the reader's deadlines and without the annotation
+    /// (§FS-022-deadlines.9, §AR-006-matters.1).
+    #[test]
+    fn a_reading_annotates_what_the_store_never_keeps() {
+        let mut feed: ProjectFeed = serde_json::from_str(&feed_with(MODEL)).unwrap();
+        feed.own.insert(
+            "github-prs:acme/widget#42".to_string(),
+            crate::deadline::Entry {
+                project: "widget".to_string(),
+                subject: "Pr\u{0}acme/widget#42".to_string(),
+                hard: Some(crate::deadline::Word::At(clock(5).now)),
+                set_at: clock(0).now,
+                ..crate::deadline::Entry::default()
+            },
+        );
+        let matters = feed.matters();
+        assert_eq!(
+            matters[0].deadlines().hard,
+            Some(crate::deadline::Stated {
+                at: clock(5).now,
+                by: crate::deadline::By::Reader
+            })
+        );
+        let written = serde_json::to_value(&feed).unwrap();
+        assert!(written.get("own").is_none(), "{written}");
+        assert!(
+            written["providers"]["github-prs"]["matters"][0]["raw"]
+                .get(crate::deadline::IN_FORCE)
+                .is_none(),
+            "{written}"
+        );
+        let read: ProjectFeed = serde_json::from_value(written).unwrap();
+        assert!(read.own.is_empty());
+        assert_eq!(read.matters()[0].deadlines(), Default::default());
+    }
+
+    /// A seen store written before deadlines reads as one that put no crossing
+    /// away, and a mark with none writes as it did (§FS-022-deadlines.4.3).
+    #[test]
+    fn a_seen_store_from_before_deadlines_reads_and_writes_as_it_did() {
+        let older: Seen = serde_json::from_value(serde_json::json!({
+            "github-prs:acme/widget#42": { "read_at": "2026-08-01T10:00:00Z", "print": {} },
+            "github-prs:acme/widget#43": "2026-08-01T10:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(older["github-prs:acme/widget#42"].acked(), Acked::default());
+        assert_eq!(older["github-prs:acme/widget#43"].acked(), Acked::default());
+        let quiet = serde_json::to_value(Mark::of(&matter("github-prs:acme/widget#42"))).unwrap();
+        assert!(quiet.get("due").is_none(), "{quiet}");
+        let put_away = Mark::of_at(&due(-1), clock(0));
+        let written = serde_json::to_value(&put_away).unwrap();
+        assert_eq!(written["due"], serde_json::json!({ "hard": clock(-1).now }));
+        let read: Mark = serde_json::from_value(written).unwrap();
+        assert_eq!(read.acked(), put_away.acked());
+    }
+
+    /// A crossing brings a read matter back, says why, and is put away by the
+    /// next mark until the next one fires; a deadline moved crosses again
+    /// (§FS-022-deadlines.4.1, §FS-022-deadlines.4.3).
+    #[test]
+    fn a_crossing_brings_a_read_matter_back_until_it_is_put_away() {
+        let matter = due(5);
+        let key = matter.key.as_str().to_string();
+        let item = matter.as_item();
+        let mut seen = Seen::new();
+        assert_eq!(pending(&seen, &item, clock(0)), None, "never read");
+        assert!(is_unread_at(&seen, &item, clock(0)), "and unread already");
+
+        seen.insert(key.clone(), Mark::of_at(&matter, clock(0)));
+        assert!(!is_unread_at(&seen, &item, clock(0)));
+        assert_eq!(back(&seen, &matter, clock(0)), None);
+
+        // Two days on, the hard deadline is near.
+        assert_eq!(pending(&seen, &item, clock(2)), Some(Crossing::Near));
+        assert!(is_unread_at(&seen, &item, clock(2)));
+        assert!(!is_unread(&seen, &item), "the matter itself did not move");
+        assert_eq!(
+            back(&seen, &matter, clock(2)).as_deref(),
+            Some("⟳ the hard deadline is near")
+        );
+        seen.insert(key.clone(), Mark::of_at(&matter, clock(2)));
+        assert!(!is_unread_at(&seen, &item, clock(2)), "put away");
+
+        // Past it, the next crossing brings it back.
+        assert_eq!(pending(&seen, &item, clock(6)), Some(Crossing::Hard));
+        assert_eq!(
+            back(&seen, &matter, clock(6)).as_deref(),
+            Some("⟳ the hard deadline passed")
+        );
+
+        // The deadline moved a day later: near crosses again at its new time.
+        let moved = due(6);
+        assert_eq!(
+            pending(&seen, &moved.as_item(), clock(3)),
+            Some(Crossing::Near)
+        );
+
+        // A plain mark puts nothing away, and a finished matter has none.
+        seen.insert(key.clone(), Mark::of(&matter));
+        assert_eq!(pending(&seen, &item, clock(2)), Some(Crossing::Near));
+        let mut finished = matter.clone();
+        finished.state = Some("closed".to_string());
+        assert_eq!(pending(&seen, &finished.as_item(), clock(6)), None);
+        assert_eq!(back(&seen, &finished, clock(6)), None);
+        assert_eq!(Mark::of_at(&finished, clock(6)).acked(), Acked::default());
+    }
+
+    /// A hard deadline's passing put away under one near stays put away when
+    /// the site makes near longer: once it passed, its coming near is over and
+    /// is never the reason it is back (§FS-022-deadlines.4.3).
+    #[test]
+    fn a_passing_put_away_is_not_brought_back_as_near_by_a_longer_near() {
+        let matter = due(-3);
+        let never_near = Clock {
+            near: chrono::TimeDelta::zero(),
+            ..clock(0)
+        };
+        let mut seen = Seen::new();
+        seen.insert(
+            matter.key.as_str().to_string(),
+            Mark::of_at(&matter, never_near),
+        );
+        assert_eq!(pending(&seen, &matter.as_item(), never_near), None);
+        assert_eq!(pending(&seen, &matter.as_item(), clock(0)), None);
+        assert_eq!(back(&seen, &matter, clock(0)), None);
+    }
+
+    /// Where a read matter both moved and crossed, what moved is the reason
+    /// its row gives (§FS-022-deadlines.4.1).
+    #[test]
+    fn a_matter_that_moved_and_crossed_says_what_moved() {
+        let mut matter = due(5);
+        matter.fingerprint = matter.print();
+        let mut seen = Seen::new();
+        seen.insert(
+            matter.key.as_str().to_string(),
+            Mark::of_at(&matter, clock(0)),
+        );
+        let mut moved = matter.clone();
+        moved.state = Some("draft".to_string());
+        moved.updated_at = clock(5).now;
+        moved.fingerprint = moved.print();
+        assert_eq!(
+            pending(&seen, &moved.as_item(), clock(6)),
+            Some(Crossing::Hard)
+        );
+        assert_eq!(
+            back(&seen, &moved, clock(6)).as_deref(),
+            Some("⟳ the state moved")
+        );
     }
 }

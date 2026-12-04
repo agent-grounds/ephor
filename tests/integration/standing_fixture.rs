@@ -53,6 +53,7 @@ impl World {
             .current_dir(self.path())
             .env("HOME", self.path())
             .env("XDG_STATE_HOME", self.path().join("state"))
+            .env("XDG_DATA_HOME", self.path().join("data"))
             .env("EPHOR_REGISTRY", self.path().join("workspaces.json"))
             .env("EPHOR_STATUS_CONFIG", self.path().join("status.json"))
             .env(

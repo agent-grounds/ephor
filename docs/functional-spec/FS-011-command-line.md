@@ -845,3 +845,23 @@ refuses them. Both read the store and the cache, and neither fetches, runs a
 monitor or writes. `ephor monitors --check` exits `4` when a status it prints
 is down or unknown, as `status --check` does on unread needs-response items
 ([§FS-021-monitors.21.2](FS-021-monitors.md#212---check-turns-down-and-unknown-into-an-exit-code)).
+
+## 14. What is due, as a table, and a deadline set by name
+
+`ephor timing` prints the Timing page as a table, every matter with a deadline
+in force grouped by where it stands and in time order, with `--all`, `--check`
+and `--json` ([§FS-022-deadlines.6](FS-022-deadlines.md#6-the-timing-reading)). It reads a set of projects and honours the
+scope selectors ([§FS-011-command-line.9](FS-011-command-line.md#9-a-scope-selector-is-honoured-or-refused)), and it reads the cache and the
+reader's deadlines, fetching nothing and writing nothing. Its `--check` exits
+`4` where a hard deadline it lists is near or has passed, as the `--check` of
+`ephor monitors` does on a status that is down
+([§FS-011-command-line.13](FS-011-command-line.md#13-the-monitors-as-a-table-and-one-by-one)).
+
+`ephor deadline <ID>` sets, sets aside or clears the matter's soft deadline,
+hard deadline or both, by `--soft <WHEN>` and `--hard <WHEN>`, and answers with
+the sentence `D` puts on the status line, as an `outcome` under `--json`
+([§FS-022-deadlines.7](FS-022-deadlines.md#7-setting-one)). It is about the one matter it names and refuses the scope
+selectors, as `ephor monitors show` does. Where two projects report a matter
+under the id it is refused, naming them, and `--project <PROJECT>` says which,
+as `--project` names the project of the one matter `ephor failures` and
+`ephor restart` answer about ([§FS-011-command-line.6](FS-011-command-line.md#6-the-gate-spelled-out)).

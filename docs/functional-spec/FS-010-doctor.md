@@ -78,6 +78,13 @@ that moves neither the project's health nor the exit code: the monitors that
 were overdue when it began, before its own refresh read them, and the size of
 the monitor store and where it is ([§FS-021-monitors.20.2](FS-021-monitors.md#202-the-doctor-reads-the-store-and-names-what-was-overdue)).
 
+It also reads the deadlines the reader keeps ([§FS-022-deadlines.5](FS-022-deadlines.md#5-the-readers-deadlines-are-kept-on-this-machine)), and says
+how many there are and where, in one line, the file named by its whole path:
+`deadlines   3 kept · /home/you/.local/share/ephor/deadlines.json`. A store that does
+not read is said in the store's own sentence ([§FS-022-deadlines.5.4](FS-022-deadlines.md#54-a-store-that-does-not-read-stops-the-reading-and-names-the-file)), judged as
+a corrupt record of what the reader has read is judged, and with no exit code of
+its own.
+
 **The self pass** asks the binary. It builds a throwaway project — its own
 state directory, registry, configuration and checkout, in a temporary place —
 and walks the seams end to end against it: a forge reached out of process

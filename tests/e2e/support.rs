@@ -222,6 +222,7 @@ impl World {
             )
             .env("HOME", self.path())
             .env("XDG_STATE_HOME", self.path().join("state"))
+            .env("XDG_DATA_HOME", self.path().join("data"))
             .env("EPHOR_REGISTRY", self.registry_path())
             .env("EPHOR_STATUS_CONFIG", self.config_path());
         command

@@ -19,8 +19,10 @@ use crate::feed::model::Item;
 use crate::feed::render::Style;
 
 mod monitors;
+mod timing;
 
 pub use monitors::monitors;
+pub use timing::{deadline, timing};
 
 /// The one place a reading becomes standard output. Under `--json` the
 /// reading is alone on it; notes and progress belong on the error stream,

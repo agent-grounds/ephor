@@ -33,6 +33,7 @@ the way it does, and every `§ID` here points into it.
 12. [Reference](#12-reference)
 13. [Troubleshooting](#13-troubleshooting)
 14. [Monitors — the numbers a project is watched by](#14-monitors--the-numbers-a-project-is-watched-by)
+15. [Time — what is due, and by when](#15-time--what-is-due-and-by-when)
 
 ---
 
@@ -115,7 +116,8 @@ Its state, in one directory:
 ```
 
 Deleting any of it is safe. The feed comes back on the next `ephor refresh`;
-`seen.json` coming back empty means everything reads as unread once;
+`seen.json` coming back empty means everything reads as unread once, a matter
+whose passed deadline you had put away included (§15.4);
 `work.json` coming back empty forgets which plans belong to which item, and
 the plans themselves stay where they are; `burn/` coming back empty costs one
 full scan of the transcripts it is built from. `monitors/` coming back empty
@@ -128,18 +130,23 @@ brings it. A monitor still down afterwards opens a new episode, which is a
 new matter, and the old one's matter leaves the feed. The work laid on it
 stays in the ledger.
 
-One thing is not state, and is kept apart for that reason: the archive that
-retiring moves a finished matter's leftover work into (§8.7.3).
+Two things are not state, and are kept apart for that reason: the archive that
+retiring moves a finished matter's leftover work into (§8.7.3), and the
+deadlines you set yourself (§15.7).
 
 ```
 ~/.local/share/ephor/          $XDG_DATA_HOME/ephor
   archive/<project>/<item>/<stamp>/   one retirement: its record and what it moved
+  deadlines.json                      the deadlines you set, one entry per matter
 ```
 
 **The archive is not safe to delete.** Retiring moved those plans rather than
 copying them, so the archive is the only copy, and the ledger's `retirements`
 point into it. Delete one and its work rows say `retired; archive missing at
-<path>`, and the work it held is gone.
+<path>`, and the work it held is gone. Neither is `deadlines.json`: a deadline
+you typed is in no source and cannot be fetched again, so it lives in the data
+directory beside the archive rather than in the state directory
+([§FS-022-deadlines.5.1](functional-spec/FS-022-deadlines.md#51-in-the-data-directory-because-they-are-the-only-copy)).
 
 ---
 
@@ -408,7 +415,8 @@ ephor ensure-agents --type monorepo --root ~/tmp/scratch \
     "recent_days": 7,                 // how long finished work stays under Recent
     "browser": "xdg-open",            // explicit opener; omit for automatic (§4.5)
     "window": "tmux",                 // where a program of its own runs (§8.16)
-    "start_screen": "waiting"         // what `ephor tui` opens on: waiting or overview (§6)
+    "start_screen": "waiting",        // what `ephor tui` opens on: waiting or overview (§6)
+    "deadline_near": "3d"             // how far ahead a hard deadline counts as near; 0h never (§15.3)
   },
   "sources": [ /* §4.3 — fetched once, placed by ephor */ ],
   "actions": [ /* §7 */ ],
@@ -1021,6 +1029,15 @@ and `--json`, under `raw.meta`. The documented key is the task's own id;
 `<plan>.<task>` is accepted as an alias, and the bare id wins where both are
 written.
 
+**A task states its deadlines in the same block**, under two names:
+`soft_deadline` and `hard_deadline`, each an RFC 3339 instant or a bare date,
+which is the end of that day in UTC
+([§FS-006-project-interface.7](functional-spec/FS-006-project-interface.md#7-the-projects-own-tasks-are-read-where-they-live)). Either is also the store's word on that
+deadline of the task (§15.2), and stays in `meta` as well, so a selector already
+keying off it keeps matching. A value that does not read as a time is not
+carried as a deadline, and the refresh notes it, naming the task, the key and
+the text, as it notes a dropped key.
+
 **Identifiers, not prose.** A value must be a scalar — a string, a number or a
 boolean — on one line and at most 1 KiB, under a key matching
 `[A-Za-z_][A-Za-z0-9_-]*`
@@ -1131,11 +1148,14 @@ ephor schema answer > answer.schema.json    # validate your verb's output offlin
 | 1 | the command failed |
 | 2 | configuration or registry error, or a value you gave that the command will not act on |
 | 3 | every provider failed — nothing could be fetched at all |
-| 4 | some providers were lost (`refresh`, `doctor`), unread needs-response items exist (`status --check`), or a monitor's status is down or unknown (`monitors --check`) |
+| 4 | some providers were lost (`refresh`, `doctor`), unread needs-response items or unread matters whose hard deadline is near or passed exist (`status --check`), a monitor's status is down or unknown (`monitors --check`), or a hard deadline is near or passed (`timing --check`) |
 
 `status --check` is built for a shell prompt: it prints nothing and exits 4
-when something is waiting on you. `monitors --check` prints the page as it
-always does and exits 4 while a status on it is down or unknown (§14.6).
+when something is waiting on you, a matter whose hard deadline is near or has
+passed included until you mark it read (§15.4). `monitors --check` prints the
+page as it always does and exits 4 while a status on it is down or unknown
+(§14.6), and `timing --check` prints its table and exits 4 while a hard
+deadline on it is near or has passed, read or not (§15.5).
 
 ### 4.3.1 Is it still working? — `doctor`
 
@@ -1170,6 +1190,12 @@ after that it would look well
 ([§FS-021-monitors.20.2](functional-spec/FS-021-monitors.md#202-the-doctor-reads-the-store-and-names-what-was-overdue)). The `monitor` slot counts as one configured source
 and never makes a project reachable
 ([§FS-021-monitors.17.5](functional-spec/FS-021-monitors.md#175-it-counts-as-one-source-and-for-nothing-more)).
+
+It says how many deadlines you keep and where, by the file's whole path,
+`deadlines   3 kept · /home/you/.local/share/ephor/deadlines.json`, and a file that
+does not read or cannot be reached in the sentence every reading refuses it with (§15.7), judged as
+a corrupt `seen.json` is and with no exit code of its own
+([§FS-010-doctor.3](functional-spec/FS-010-doctor.md#3-two-passes-the-site-and-ephor-itself)).
 
 **The self pass** builds a throwaway project in a temporary place — its own
 state directory, registry, configuration and checkout — and walks the seams
@@ -1387,6 +1413,8 @@ costs its listing and nothing else. It never asks `gh run list` or
   "gates": true,                // record each PR's gate (one extra call per PR)
   "updated_within_days": 30,    // 0 removes the bound
   "limit": 30,                  // per search, per role
+  "milestone_due": "hard",      // a milestone's due date is this deadline: "hard" (the
+                                //   default), "soft", or "off" to read none
   "host": "github.example.com" } // GitHub Enterprise; sets GH_HOST
 
 { "provider": "github-ci",
@@ -1404,6 +1432,7 @@ costs its listing and nothing else. It never asks `gh run list` or
   "updated_within_days": 30,    // 0 removes the bound
   "limit": 30,                  // per question; reaching it fails the source
   "comments": true,             // fetch comments (up to 20 distinct issues per call)
+  "milestone_due": "hard",      // as on github-prs: "hard" (the default), "soft" or "off"
   "host": null }
 
 { "provider": "github-notifications",
@@ -1415,7 +1444,9 @@ costs its listing and nothing else. It never asks `gh run list` or
   "limit": 500,                 // a runaway guard; reaching it fails the source
   "host": null }
 
-{ "provider": "github-threads", "repos": ["acme/widget"], "host": null }
+{ "provider": "github-threads", "repos": ["acme/widget"],
+  "milestone_due": "hard",      // as on github-prs: "hard" (the default), "soft" or "off"
+  "host": null }
 
 { "provider": "custom-status",
   "command": "git status --short | head -5",
@@ -1505,6 +1536,37 @@ and label questions, including configurations that search the whole forge with
 empty `repos`. A block with `authored`, `participating`, and `open` all off and
 no `labels` asks nothing and is refused when it is read
 ([§FS-001-forge-interface.1](functional-spec/FS-001-forge-interface.md#1-capabilities)).
+
+**A milestone's due date is a deadline.** GitHub keeps no deadline on an issue
+or a pull request; the due date of the milestone it sits in is the one date it
+keeps, and the one a project means as a deadline. So a `github-issues`,
+`github-prs` or `github-threads` block reads it with no set-up: it asks each
+matter's milestone for its title and due date in the search or listing it
+makes anyway, and reports the date as the matter's hard deadline, with
+`milestone <title>` beside it so that `ephor timing` can say where it came from
+(§15.2, §15.5). Asking costs nothing more: it is one field on each row the
+GraphQL search already returns, with no request and no point of the meter per
+item ([§FS-001-forge-interface.8.3](functional-spec/FS-001-forge-interface.md#83-what-is-already-in-hand-is-not-asked-for-again)). The date is carried as GitHub gives it,
+the start of the due day in the milestone owner's zone (`…T07:00:00Z`,
+`…T00:00:00Z`), and never moved to the end of that day.
+
+This is a change for a site that already watches GitHub: the first refresh
+after it reads every milestone with a due date, so hard deadlines appear on
+matters that had none, and a due date already past brings its matter back as
+`⟳ the hard deadline passed` (§15.4). `"milestone_due"` says otherwise for a
+project whose habit is different: `"soft"` reads the date as the soft
+deadline, `"hard"` says the default out loud, and `"off"` reads no milestone,
+so the search does not ask for one. Any other value is refused when the block
+is read, naming the three words. A matter in no milestone, or in one with no
+due date, states nothing, and a closed milestone's date still stands. Where a
+token may read an issue but not its milestone, the matter is listed all the
+same with no deadline from it, and the refresh says so:
+`note: widget: github-issues: the milestone of 2 rows could not be read (Resource not accessible by integration); they are listed with no deadline from one`
+([§FS-001-forge-interface.1](functional-spec/FS-001-forge-interface.md#1-capabilities)).
+`github-notifications` reads no milestone: a notice carries none, and asking
+for one per notice would cost a request each. A notice that is one matter with
+an issue or pull request another source reports carries that report's
+deadline.
 
 **`custom-status`** runs its command as a summons like everything else ephor
 asks of a project
@@ -1678,7 +1740,14 @@ monitors with a status, the line adds `monitors: 1 down · 2 unknown · 1
 overdue` and the footer `M opens them`
 ([§FS-021-monitors.20.1](functional-spec/FS-021-monitors.md#201-waitings-overview-line-names-the-monitors)):
 the watch's own failure shows even on a quiet screen, and `M` is the page
-that says which (§14.7).
+that says which (§14.7). Where any matter the overview would show is due — its
+hard deadline passed or near, or its soft deadline passed — the line says how
+many before it names the monitors,
+`overview: 143 matters · 12 changed since you looked   deadlines: 2 due   monitors: 1 down · 2 unknown`,
+counted whether or not you have put the crossing away, and the footer's keys
+offer `T timing`, the page that lists them in time order
+([§FS-019-waiting.3](functional-spec/FS-019-waiting.md#3-the-header-and-the-overview-line), §15.6). `ephor waiting --json` carries the same
+count by standing under `overview.deadlines`.
 
 **Processing a new matter** happens on the row
 ([§FS-019-waiting.7](functional-spec/FS-019-waiting.md#7-a-new-matter-is-processed-where-it-is-shown)). Every new row says what it would be assigned —
@@ -1759,6 +1828,13 @@ ordinary category and names the prerequisite beside its state, but awaits that
 ticket rather than a response from you. A label or a sentence in the issue
 body is never interpreted as a dependency.
 
+Inside a category on the overview, what waits on you comes first — a matter
+that needs a response, and one whose hard deadline is near or has passed — and
+then what is due, by where its deadline stands and the earliest first;
+everything else follows newest first, as it always did
+([§FS-003-feed-categories.6](functional-spec/FS-003-feed-categories.md#6-inside-a-category-what-waits-comes-first-then-what-is-due), §15.8). `ephor feed` and
+`ephor status <project>` keep their order, newest first.
+
 ### 6.2 Reading a row
 
 ```
@@ -1774,6 +1850,15 @@ body is never interpreted as a dependency.
     ⚙ fix-gate · review   asked 4m
     └ what is being done about it — a row of its own, one per open ticket (§8)
 ```
+
+**A matter with a deadline says where it stands, after its title**:
+`hard deadline passed 2d ago`, `hard deadline in 37h`,
+`soft deadline passed 3h ago`, `soft deadline in 5d` — red where the hard
+deadline is near or has passed, yellow where the soft one passed, dim where it
+is ahead. A hard
+deadline near or passed also gives the row the `!` a matter awaiting your
+answer carries, and a crossing you have not put away brings a read row back,
+naming it: `⟳ the hard deadline passed` (§15.4, [§FS-022-deadlines.9](functional-spec/FS-022-deadlines.md#9-where-else-a-deadline-shows)).
 
 **The work stands on rows of its own beneath the matter**
 ([§FS-005-dispatch.23](functional-spec/FS-005-dispatch.md#23-work-stands-on-rows-of-its-own-beneath-the-row-it-is-about)):
@@ -1846,7 +1931,8 @@ does not report one simply never shows it.
 | `Enter` `l` | on a gate, its form where the runtime prepares one, and otherwise its review — the screen `H` opens (§8.7.2); on a poll, the matter's thread or the plan; on a new matter, its thread; on a running row, attach (§8.16) |
 | `e` | read the plan behind a gate, poll or running row |
 | `O` | the overview — and from the overview, back here |
-| `;` `$` `M` | the operations board, the burn page and the Monitors page, as from any screen |
+| `;` `$` `M` `T` | the operations board, the burn page, the Monitors page and the Timing page, as from any screen |
+| `D` | on a row that is a matter, set, set aside or clear its deadline (§15.6) |
 | `r` | refresh underneath the screen |
 | `Esc` | nothing: this is the floor |
 | `q`, `^C` | quit |
@@ -1876,6 +1962,8 @@ A gate whose plan no matter on the feed is about cannot be reviewed by matter;
 | `;` | the operations board (§8.13) — from any screen |
 | `$` | the burn page (§9) — from any screen |
 | `M` | the Monitors page (§14.7) — from any screen |
+| `T` | the Timing page: what is due, in time order (§15.6) — from any screen |
+| `D` | set, set aside or clear the deadline of the matter on the row (§15.6) |
 | `O` | the Waiting screen — and from any other screen, the overview |
 | `[` `]` | previous / next project (Detail) |
 | `Esc` `h` | back |
@@ -2358,6 +2446,7 @@ set it themselves: a replay asks nothing.
 | `EPHOR_ITEM_ID`, `EPHOR_SOURCE`, `EPHOR_KIND` | item identity (`pr`/`ci`/`issue`/`msg`/`status`) |
 | `EPHOR_TITLE`, `EPHOR_URL`, `EPHOR_STATE` | display fields, empty when absent |
 | `EPHOR_REPO`, `EPHOR_NUMBER` | best-effort `owner/name` and number |
+| `EPHOR_SOFT_DEADLINE`, `EPHOR_HARD_DEADLINE` | the matter's deadlines in force, whoever set them, each an RFC 3339 instant in UTC, empty where there is none (§15.8, [§FS-006-project-interface.3](functional-spec/FS-006-project-interface.md#3-a-summons-environment-in-exit-code-and-answer-out)) |
 | `EPHOR_RAW` | the item's whole raw JSON, for `jq` |
 | `EPHOR_META_<KEY>` | what the matter's own source said about **this matter**, one variable per key it carries — the key upper-cased in ASCII with `-` written `_`, so `context` arrives as `EPHOR_META_CONTEXT` and `roll-out` as `EPHOR_META_ROLL_OUT` ([§FS-006-project-interface.3](functional-spec/FS-006-project-interface.md#3-a-summons-environment-in-exit-code-and-answer-out)) |
 | `EPHOR_META_KEYS` | which of those names are this matter's: the carried keys, one per line, always set and empty where there are none |
@@ -2916,6 +3005,7 @@ Finished work never matches.
 | `assignees` | logins the matter must be held by; `!login` one it must not |
 | `labels` | labels the matter must carry; `!label` one it must not |
 | `meta` | a map: what the matter's own source said about **this matter**, every key of which must hold |
+| `deadline` | a map naming `soft`, `hard` or both, each a length (`3d`, `12h`, `0h`): the deadline in force is at most that far ahead, passed included |
 | `behind` | `true` — the branch trails the project's `main_branch` · `false` — level with it |
 | `behind_upstream` | `true` — the branch trails its own **published copy** · `false` — level with it |
 
@@ -2954,6 +3044,35 @@ reported nothing at all, and one reporting a map without the key asked for, are
 both passed over — so a `meta` selector never matches a pull request or an
 issue, and `ephor work offers --item <id>` says so by name. There is no `!`
 form.
+
+**`deadline` is how a recipe asks how close the matter's deadline is**
+([§FS-005-dispatch.31.3](functional-spec/FS-005-dispatch.md#313-and-it-can-ask-how-close-the-matters-deadline-is)). A deadline coming starts nothing on its own
+(§15.4), so a recipe that should lay work as one approaches says so here, with
+a map naming `soft`, `hard` or both, each a length: a whole number and `m`,
+`h`, `d` or `w`.
+
+```json
+{ "when": { "kinds": ["issue"], "deadline": { "hard": "3d" } } }
+```
+
+*a hard deadline three days away or less, or already passed.* Each deadline
+written must be at most that far ahead, passed included, and where both are
+written both must hold; `"0h"` asks for one that has passed. What is judged is
+the deadline in force, whoever said it (§15.2), so one you set is asked about
+exactly as a source's is. **Silence refuses** here too: a matter with no such
+deadline in force has not been said to be far from one, and a finished matter
+has none, so both are passed over. `ephor work offers --item <id>` says which,
+in one of three sentences:
+
+```text
+the matter has no hard deadline; the selector asks for one within 3d
+the hard deadline is 9d ahead; the selector asks for one within 3d
+the matter is finished, and a finished matter has no deadline
+```
+
+There is no `!` form. `"deadline": {}` asks for nothing and is refused where
+the recipe is read, with `a deadline selector names soft, hard or both`, and so
+is a length that does not read.
 
 Every entry names something: `!` on its own is no filter at all, so it is
 refused rather than quietly matching everything. Write no filter by leaving the
@@ -3011,6 +3130,13 @@ answer belongs in, named absolutely
 ([§8.12](#812-an-answer-comes-back-as-a-proposal)). An unknown name is left as
 written, so a typo is visible in the ticket instead of becoming a blank.
 
+`{soft_deadline}` and `{hard_deadline}` are the matter's deadlines in force,
+whoever set them, each an RFC 3339 instant in UTC and empty where there is none
+([§FS-005-dispatch.8.2](functional-spec/FS-005-dispatch.md#82-the-deadline-in-force-is-carried-too), §15.8). They are prose only: you may move a
+deadline while its work is open, so a `root`, a `branch` or a `brief_file`
+template naming either is refused where the recipe is read, as a path is held
+to fields that hold still.
+
 One name is **open** rather than fixed: **`{meta.<key>}`**, whatever this
 matter's source said about this matter ([§4.2.5](#425-the-projects-own-tasks)),
 with `{meta}` carrying the keys it has, one per line. The same vocabulary
@@ -3039,7 +3165,8 @@ instead of being pasted here and re-pasted whenever it changes
 
 It is a path template over the same names a work root takes (§8.4) — every
 name above except `{reply}`, which is a place ephor writes to rather than a
-fact about the matter. A name the path cannot answer is refused by name, as it
+fact about the matter, and the two deadlines, which may move while the work is
+open. A name the path cannot answer is refused by name, as it
 is for a work root. A relative path is relative to the directory holding the
 configuration file that wrote it, with `~` and `$VAR` expanded first, and never
 to the working directory: a recipe with a `dispatch` sweep of its own (above)
@@ -5488,10 +5615,11 @@ in the workspace the project already has and says what it needs of one with
 
 **What it may say.** The same fields a brief takes (§8.2) — `{number}`,
 `{repo}`, `{kind}`, `{title}`, `{ticket}`, `{id_slug}`, … — and never `{branch}`,
-`{workspace}` or `{reply}`, which are what it produces. A template that will
-not do is refused by name rather than rendered into a directory nobody meant,
-and the refusal says which of the four things is wrong with it: it names one of
-those three; it names something that is no field of an item at all, and the
+`{workspace}` or `{reply}`, which are what it produces, nor `{soft_deadline}`
+or `{hard_deadline}`, which you may move while the work is open (§8.3). A
+template that will not do is refused by name rather than rendered into a
+directory nobody meant, and the refusal says which of the four things is wrong
+with it: it names one of those five; it names something that is no field of an item at all, and the
 refusal lists the ones it may name; it names a field *this* item has not got,
 so every item missing it would land on one shared branch; or what it renders is
 not a name git will take as a branch. That last one is answered here rather
@@ -5855,6 +5983,10 @@ commands that check it: the runtime's own validation, brief and dry run, then
 workflow becomes the proposal for a kind of matter by an entry naming it whose
 selector accepts the matter, first in menu order
 ([§FS-020-guide.3](functional-spec/FS-020-guide.md#3-matter-what-makes-a-matter-new-and-how-a-workflow-becomes-its-proposal)).
+It also says how a source states a matter's deadlines — the keys
+`soft_deadline` and `hard_deadline`, and the two ways a time is written — for
+the reader asked to make a forge, a task store or a status command report one
+(§15.2).
 
 `monitors` is ephor's own too, for the reader asked to add a number to a
 repository's watch: the four kinds, conditions and `warn` and who decides
@@ -6461,6 +6593,8 @@ ephor operations [attach <run>]                           # the board — alias:
 ephor burn [--window 1h|6h|24h|7d] [--by project|model|session|plan|matter]
 ephor monitors [--project P ...] [--window W] [--check]   # the Monitors page
 ephor monitors show <project>/<id> [--window W]           # one monitor
+ephor timing [PROJECT] [--all] [--check]                  # what is due, in time order
+ephor deadline <ID> [--soft <WHEN>] [--hard <WHEN>]       # set, set aside or clear one
 ephor job list | log <id>                                 # what runs beneath the screen
 ephor tui                                                 # alias: inbox
 ```
@@ -6495,7 +6629,7 @@ A checkout is enough for those three, which is why CI can run them
 | `EPHOR_SCHEMA` | registry schema path |
 | `EPHOR_STATUS_CONFIG` | feed config path |
 | `EPHOR_HOME` | legacy config root (`$EPHOR_HOME/config/*.json`) |
-| `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | where state, config and the archive live |
+| `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | where state, config, the archive and your deadlines live |
 | `NO_COLOR` | plain output |
 | `PAGER`, `EDITOR` | used by quick actions, `e` on the work screen, and reading a job's log |
 
@@ -6509,6 +6643,7 @@ A checkout is enough for those three, which is why CI can run them
 | `~/.local/state/ephor/seen.json` | unread tracking |
 | `~/.local/state/ephor/work.json` | the work ledger |
 | `~/.local/share/ephor/archive/<project>/<item>/<stamp>/` | one retirement: `retirement.json` and the work it moved (§8.7.3); the only copy, so never safe to delete |
+| `~/.local/share/ephor/deadlines.json` | the deadlines you set, one entry per matter (§15.7); the only copy, so never safe to delete |
 | `~/.local/state/ephor/replies/<row-digest>.json` | saved sends, confirmed draft identities and accepted thread generations (§8.12); forgetting work does not erase these |
 | `~/.local/state/ephor/replies/<row-digest>.lock` | persistent row lock inode; unlocked when the move exits |
 | `~/.local/state/ephor/jobs/<id>/` | one job: `job.json`, `log` (none for a windowed job), `lock`, `outcome.json` (§8.14) |
@@ -6559,6 +6694,8 @@ usable by the runtime it hands work to.
 | `enter` on the Monitors page — one monitor in detail | `ephor monitors show PROJECT/ID` |
 | `r` on the Monitors page — read every monitor of the row's project now | `ephor refresh PROJECT --monitors-now` |
 | `p` on the Monitors page — process the row's open matter | `ephor work process --item KEY` |
+| `T` — what is due, in time order | `ephor timing` |
+| `D` — set, set aside or clear a matter's deadline | `ephor deadline ID --hard 2026-12-10` (`--soft`, `none`, `clear`) |
 | `L` — what a job wrote | `ephor job log <id>` (`--follow` keeps up; with `--json` it waits and then answers) |
 | `m` / `d` / space — mark read | `ephor mark-read --id ID` |
 | `u` — only what is unread | `ephor feed --unread` |
@@ -7123,3 +7260,592 @@ full and wrapped on a narrow screen.
 | `j` `k`, `↑` `↓`, `f` `b`, `g` | scroll |
 | `Esc` `h` `q` | back to the page |
 | `M` | close the page |
+
+---
+
+## 15. Time — what is due, and by when
+
+The feed is built to say what moved, and a deadline is the one thing that
+comes due without anything moving: the issue that must ship on Thursday looks
+on Thursday exactly as it did on Monday. So a matter may carry a **soft
+deadline**, the time by which it should be done, and a **hard deadline**, the
+time by which it must be. ephor says for itself when one passes or comes near,
+and lists what is due in time order, in `ephor timing` and on the Timing page
+([§FS-022-deadlines](functional-spec/FS-022-deadlines.md#fs-022-deadlines-a-matter-may-carry-a-soft-and-a-hard-deadline-and-what-is-due-is-a-reading-of-its-own)).
+
+Every example in this chapter is read at 10:00 on 4 December 2026, on a clock
+an hour ahead of UTC, so that moment is `2026-12-04T09:00:00Z`.
+
+### 15.1 Two deadlines
+
+A matter carries at most one soft and one hard deadline, each a moment in
+time to the second, and either may be absent: a matter may have only a hard deadline, only a
+soft one, or both. Neither implies the other, and the two are not checked
+against each other, so a soft deadline that falls after the hard one is read as
+stated; where you set such a pair, the answer says so (§15.5).
+
+**A finished matter has no deadline** ([§FS-022-deadlines.1](functional-spec/FS-022-deadlines.md#1-two-deadlines)). Once the work is
+closed, merged or done, its deadlines mark nothing, bring nothing back and
+count for nothing. What you set for it is kept all the same, and
+`ephor timing --all` lists it as ended.
+
+### 15.2 Who states one
+
+Two voices may speak about a matter's deadline: the source that reported the
+matter, and you. They are kept apart, so every surface can say whose word a
+deadline is, and they meet only where a deadline is read
+([§FS-022-deadlines.2](functional-spec/FS-022-deadlines.md#2-who-states-one)).
+
+**A source states it under two keys**, `soft_deadline` and `hard_deadline`.
+Each is a string: an RFC 3339 instant with its offset,
+`2026-12-05T23:59:59+01:00`, or a bare date, `2026-12-16`, which means
+23:59:59 UTC that day — a source has no clock of yours to mean, so its bare
+date is read in UTC ([§FS-022-deadlines.2.1](functional-spec/FS-022-deadlines.md#21-a-source-states-it-under-two-keys)). Either is written in full, as yours is
+(§15.5), and a time without an offset does not read. A key the source did not
+report is silence, not a statement that the matter has none. The sources that
+say them:
+
+- **A forge reached out of process** (§11.1), as two optional fields of an
+  issue or a pull request in its answer; `ephor schema forge` prints the shape
+  ([§FS-001-forge-interface.1](functional-spec/FS-001-forge-interface.md#1-capabilities)).
+- **`github-issues`, `github-prs` and `github-threads`**, from the due date
+  of the milestone the issue or pull request sits in, read as its hard
+  deadline unless the block says `"milestone_due": "soft"`, or `"off"` to read
+  none (§5.1). `milestone <title>` goes with it as the reason, and
+  `ephor timing` names it on the row (§15.5).
+- **A task store**, in the block its plan's frontmatter keeps about a task
+  (§4.2.5). The values stay in `meta` too, so a selector already keying off
+  them keeps matching ([§FS-006-project-interface.7](functional-spec/FS-006-project-interface.md#7-the-projects-own-tasks-are-read-where-they-live)):
+
+  ```markdown
+  ---
+  metadata:
+    tasks:
+      3:
+        soft_deadline: "2026-12-04T07:00:00+01:00"
+        hard_deadline: "2026-12-16"
+  ---
+  ```
+
+- **A `custom-status` command**, in a matter's `data` in the answer it writes
+  to `$EPHOR_ANSWER` (§4.2.6), whose keys are carried on the matter as the
+  command wrote them ([§FS-006-project-interface.4](functional-spec/FS-006-project-interface.md#4-the-answer-envelope)):
+
+  ```json
+  { "v": 1,
+    "matters": [ { "key": "release:1.4.0", "title": "Cut 1.4.0", "state": "open",
+                   "data": { "hard_deadline": "2026-12-18T12:00:00Z" } } ] }
+  ```
+
+**A source may say why**, beside either deadline, under `soft_deadline_reason`
+or `hard_deadline_reason`, in its own few words; a forge out of process gives
+`deadline_reason` on the issue or pull request, for every deadline it states
+there. `ephor timing` repeats a reason after the row while its deadline, the
+source's, is in force, and not once your word replaces that deadline
+([§FS-022-deadlines.2.1](functional-spec/FS-022-deadlines.md#21-a-source-states-it-under-two-keys)).
+
+**A value that does not read is dropped; the matter is not.** `ephor timing`
+says it after its table (§15.5), and a task store's refresh notes it as it
+notes a dropped key, naming the task, the key and the text, and saying what
+would read: `write an instant with its offset (2026-12-10T17:00:00Z) or a date (2026-12-10)`.
+The name `deadline` is ephor's own, where it says what is in force (§15.8): a
+report's own key of that name is not read, not carried, and never shown as
+though ephor had said it, and the answer's schema says so of `data`.
+
+**You set one** with `ephor deadline` (§15.5) or `D` on a row (§15.6). What
+you set is kept on this machine (§15.7), and never written to the source or
+into the project: it is your word about your own work, and a forge field it
+would overwrite may be somebody else's ([§FS-022-deadlines.2.2](functional-spec/FS-022-deadlines.md#22-the-reader-sets-it)).
+
+**Your word stands, deadline by deadline** ([§FS-022-deadlines.2.3](functional-spec/FS-022-deadlines.md#23-the-readers-word-stands-deadline-by-deadline)). Where you
+have set a deadline it stands over anything the source says about that
+deadline, and the source's word is still shown beside it. The two are judged
+apart: setting the hard deadline leaves the source's soft one standing. Two
+words take a deadline back rather than set one:
+
+- **`none`** sets aside what the source states. It is kept with the time the
+  source stated, and holds only while the source keeps stating exactly that
+  time: a source that moves its date has said something new, and is heard
+  again, because staying deaf to a source that moved its date is how a
+  deadline gets lost ([§FS-022-deadlines.2.4](functional-spec/FS-022-deadlines.md#24-none-sets-aside-what-the-source-said-until-it-says-another-time)). Where the source states no such
+  deadline there is nothing to set aside, and `none` clears yours instead.
+- **`clear`** takes your word back, and the source's stands again.
+
+**Where several reports are one matter, the earlier time stands**, deadline by
+deadline, whichever report gives the row its key: the earlier time is the one
+that can be missed. A value that does not read loses to one that does, and a
+reason goes with its own deadline, so a row never names a milestone whose date
+is not the one in force
+([§FS-022-deadlines.2.5](functional-spec/FS-022-deadlines.md#25-where-several-reports-are-one-matter-the-earlier-time-stands)).
+
+### 15.3 Where a deadline stands
+
+What is in force for an unfinished matter stands, at any moment, in exactly one
+of four places, judged in this order ([§FS-022-deadlines.3](functional-spec/FS-022-deadlines.md#3-where-a-deadline-stands)):
+
+| Standing | Holds when | Its deciding time |
+|---|---|---|
+| hard deadline passed | the hard deadline is now or earlier | the hard deadline |
+| hard deadline near | the hard deadline is ahead, and at most `deadline_near` away | the hard deadline |
+| soft deadline passed | neither of the above, and the soft deadline is now or earlier | the soft deadline |
+| ahead | otherwise | the earliest deadline still ahead |
+
+A matter whose hard deadline is near or has passed is **pressing**; one in any
+standing but ahead is **due**. A matter with no deadline in force, and a
+finished one, has no standing. A soft deadline that is near does nothing: it is
+a reminder to yourself, and its passing is the reminder.
+
+**Near is one length for the site**: `defaults.deadline_near` in `status.json`
+(§4), a whole number and `h`, `d` or `w`, `3d` where you say nothing
+([§FS-022-deadlines.3.1](functional-spec/FS-022-deadlines.md#31-near-is-the-sites-length)). `"0h"` means a hard deadline is never near, only
+passed. Anything else is refused when the configuration loads:
+`defaults.deadline_near '3 days' is not a length ephor reads: write a whole number and h, d or w, such as 3d`.
+
+### 15.4 What a crossing does, and what it never does
+
+Three moments in a deadline's life are **crossings**: the soft deadline
+passing, the hard deadline coming near, `deadline_near` before it and never
+where that is `0h`, and the hard deadline passing ([§FS-022-deadlines.4](functional-spec/FS-022-deadlines.md#4-what-a-crossing-does)). A
+crossing belongs to the deadline it is about and is told apart by that
+deadline's time, so a deadline moved to a new time crosses again. Once the
+hard deadline has passed it is no longer coming near, so lengthening
+`deadline_near` does not bring back a passing you put away.
+
+**It brings the matter back, and says why.** A matter you have read is unread
+again when a crossing fires that you have not put away, and its row names the
+most severe one: `⟳ the hard deadline passed`, `⟳ the hard deadline is near`
+or `⟳ the soft deadline passed`. Where the matter also moved, what moved is
+the reason the row gives. A matter you never read is unread already, and needs
+no reason ([§FS-022-deadlines.4.1](functional-spec/FS-022-deadlines.md#41-it-brings-the-matter-back-and-says-why)).
+
+**A pressing matter reads as waiting.** Its row carries the `!` a matter
+awaiting your answer carries on the overview, and `← needs response` after its
+title in `ephor feed` and `ephor status <project>`, for as long as it presses,
+put away or not. An unread one is counted with what needs a response in
+`ephor status`, and `ephor status --check` exits `4` for it as it does for an
+unread matter that needs a response ([§FS-022-deadlines.4.2](functional-spec/FS-022-deadlines.md#42-a-pressing-matter-reads-as-waiting)). It does
+not become a matter that needs a response: that is the source's fact about the
+conversation, and a selector's `awaits` and the answer offered on a
+conversation keep reading the source's fact and nothing else.
+
+**Marking it read puts it away until the next crossing.** `m`, or
+`ephor mark-read`, puts away every crossing that has fired, on any row that is
+a matter, one no project claims included, and the next one brings the matter
+back. It stays where time is the subject: on the Timing
+page, in `ephor timing` and its `--check`, and in Waiting's count. Putting a
+reminder away is not doing the work ([§FS-022-deadlines.4.3](functional-spec/FS-022-deadlines.md#43-putting-it-away-lasts-until-the-next-crossing)).
+
+What you have read is kept by the matter's id alone, across every project. So
+where two projects report a matter under one id, marking it read in either
+marks it read in both, and puts away the crossings of the project marked last.
+Once the two carry different deadlines, as they may after you set one for one
+project's matter (§15.5), putting a crossing away in one brings the other
+project's back. That is a known limit, not a feature.
+
+What a crossing never does:
+
+- **It is not movement.** It changes nothing a source said: the matter's
+  activity time is not touched, no work about it goes stale or reopens, a
+  decision that it needs no work is not lifted, and the order of `ephor feed`
+  is the same ([§FS-022-deadlines.4.4](functional-spec/FS-022-deadlines.md#44-a-crossing-is-not-movement)).
+- **It starts no work, unless a recipe asks.** Nothing is laid or run because
+  a deadline came ([§FS-022-deadlines.4.5](functional-spec/FS-022-deadlines.md#45-nothing-runs-because-a-deadline-came)). A recipe whose selector names
+  `deadline` (§8.3) is how you ask, and where it runs unattended, it is the
+  recipe that asked:
+
+  ```json
+  { "id": "implement",
+    "when": { "kinds": ["issue"], "roles": ["author"], "deadline": { "hard": "3d" } },
+    "branch": "fix/issue-{number}",
+    "autorun": true,
+    "dispatch": "1h",
+    "brief": "Do {title} on {branch}, in {workspace}. It must be done by {hard_deadline}." }
+  ```
+
+  *an issue of yours whose hard deadline is three days away or less, or has
+  passed.* A sweep takes the first recipe that applies (§8.3), so ask in the
+  `when` of the recipe that would take the matter anyway — here a configured
+  `implement`, which replaces the shipped one by reusing its id — rather than
+  in a new recipe further down the list, which a sweep never hands a matter a
+  recipe above it takes. `ephor work offers --item <id>` says why a matter was
+  passed over.
+
+### 15.5 The commands — `ephor timing` and `ephor deadline`
+
+```bash
+ephor timing [PROJECT] [--org ORG] [--all] [--check] [--json]
+ephor deadline <ID> [--project <PROJECT>] [--soft <WHEN>] [--hard <WHEN>] [--json]
+```
+
+**`ephor timing`** lists every matter with a deadline in force, grouped by
+where it stands and in time order ([§FS-022-deadlines.6](functional-spec/FS-022-deadlines.md#6-the-timing-reading)). It reads the cached
+feeds and your deadlines, fetches nothing and writes nothing, and a project
+named and the scope selectors narrow it as they narrow `ephor monitors`
+([§FS-011-command-line.14](functional-spec/FS-011-command-line.md#14-what-is-due-as-a-table-and-a-deadline-set-by-name)):
+
+```
+ephor — timing   3 due · 5 with a deadline · near is 3d
+
+hard deadline passed
+  2d ago    hard  Dec 1 17:00   ephor         issue   agent-grounds/ephor#412 Ship the release notes  · soft passed 9d ago  (yours)
+            github-issues:agent-grounds/ephor#412
+hard deadline near
+  in 38h    hard  Dec 5 23:59   grund         pr      Read front matter as a declaration
+            github-prs:agent-grounds/grund#1046
+soft deadline passed
+  3h ago    soft  Dec 4 07:00   rhei          task    Move the pin  · hard in 13d
+            rhei:pins.3
+ahead
+  in 6d     soft  Dec 9 23:59   fissile       issue   agent-grounds/fissile#88 Count generated files apart  (yours)
+            github-issues:agent-grounds/fissile#88
+not in the feed
+  in 10d    hard  Dec 13 23:59  ephor         issue   agent-grounds/ephor#377 Retire the old reader  (yours)
+            github-issues:agent-grounds/ephor#377
+set aside
+  in 11d    hard  Dec 14 15:19  grund         issue   agent-grounds/grund#990 Retire the compat path
+            github-issues:agent-grounds/grund#990
+
+note: rhei:pins.7 states a hard deadline ephor cannot read: 'next tuesday'
+```
+
+The header counts what is due and what has a deadline, and says the site's
+near. With nothing to list it says `ephor — timing   no matter has a deadline`.
+The groups come in the order of the standings, then `not in the feed`, each
+under its heading, and inside a group the earliest deciding time comes first,
+the id breaking a tie ([§FS-022-deadlines.6.1](functional-spec/FS-022-deadlines.md#61-rows-and-their-order)). A row says how long is left or
+how long ago it was — in minutes under an hour, in hours under two days, then
+in days — which deadline decides, its time on this machine's clock, the
+project, the kind and the title; an issue's title begins with its key, as on
+every row of the feed. What is left is rounded up, so the deadline falls within
+the time the row names: two days and 23 hours away is `in 3d`, 35 hours and 20
+minutes away `in 36h`. How long ago is rounded down, `2d ago` until three days
+have passed, and under a minute after it is `now`. After the title come the other deadline,
+where both stand, `(yours)` where the deciding deadline is your word, and why
+the source states a deadline of its in force, where it says: a deadline from a
+GitHub milestone ends its row with `· milestone v0.9`, and `--json` carries it
+as `reason` (§15.2). The matter's id is on the line below, dim on a terminal.
+
+`not in the feed` is a deadline you set on a matter no watched feed reports any
+more (§15.7). It is judged from your word alone, and listed until
+`recent_days` after the latest of its times passed. A deadline you keep for a
+project the site no longer watches is listed there too, its project named on
+the row, by the reading over every watched project; a reading narrowed to
+projects, by naming one or by `--org`, `--workspace` or `--tag`, lists the
+deadlines of those projects and of no other
+([§FS-022-deadlines.5.3](functional-spec/FS-022-deadlines.md#53-a-matter-that-leaves-the-feed-keeps-its-entry)).
+
+`set aside` is a deadline you set aside with `none` (§15.2): in force nowhere,
+so no row is about it, and listed after the rows so you can find it and take
+it back with `clear`. Each line is laid out as a row is, with the time the
+source states and how long until or since it. A matter in the feed is listed
+while its source still states the time you set aside, a finished one only with
+`--all`; one that left the feed is listed by the time you set aside, for as
+long as its row would be. It is neither counted nor due
+([§FS-022-deadlines.6.5](functional-spec/FS-022-deadlines.md#65-what-the-reader-set-aside)).
+
+- **`--all`** adds the `ended` group: finished matters that carry a deadline,
+  and your entries past that window. Nothing else changes
+  ([§FS-022-deadlines.6.2](functional-spec/FS-022-deadlines.md#62---all)).
+- **`--check`** prints the same table and exits `4` where a row is hard
+  deadline passed or hard deadline near, whether or not you have put the
+  crossing away, and `0` otherwise: the code `ephor monitors --check` gives a
+  status that is down ([§FS-022-deadlines.6.3](functional-spec/FS-022-deadlines.md#63---check)).
+- **A value a source stated that does not read** is said after the table, on
+  standard output, one `note:` line each ([§FS-022-deadlines.6.4](functional-spec/FS-022-deadlines.md#64-what-a-source-said-that-does-not-read)).
+- **What you set aside** comes after the rows, under `set aside`, and under
+  `set_aside` in `--json`, absent where nothing is.
+- **`--json`** is the same reading, in the published `timing` view
+  (`ephor schema views`). `source` is there only where your word stands over a
+  time the source states, or sets it aside, and carries what the source says:
+
+  ```jsonc
+  { "now": "2026-12-04T09:00:00Z", "near": "3d",
+    "counts": { "hard_passed": 1, "hard_near": 1, "soft_passed": 1, "ahead": 1 },
+    "rows": [ { "id": "github-issues:agent-grounds/ephor#412", "project": "ephor", "kind": "issue",
+                "title": "agent-grounds/ephor#412 Ship the release notes", "url": "https://github.com/agent-grounds/ephor/issues/412",
+                "group": "hard-passed", "deciding": "hard", "at": "2026-12-01T16:00:00Z",
+                "left_seconds": -234000, "left": "2d ago",
+                "soft": { "at": "2026-11-24T22:59:59Z", "by": "source" },
+                "hard": { "at": "2026-12-01T16:00:00Z", "by": "reader" },
+                "source": { "hard": "2026-12-20T22:59:59Z" }, "in_feed": true }
+              /* and one object for each of the other four rows */ ],
+    "unreadable": [ { "id": "rhei:pins.7", "project": "rhei", "which": "hard", "said": "next tuesday" } ],
+    "set_aside": [ { "id": "github-issues:agent-grounds/grund#990", "project": "grund", "kind": "issue",
+                     "title": "agent-grounds/grund#990 Retire the compat path", "url": "https://github.com/agent-grounds/grund/issues/990",
+                     "which": "hard", "at": "2026-12-14T14:19:00Z", "left_seconds": 883140, "left": "in 11d", "in_feed": true } ] }
+  ```
+
+  A row's `group` is `hard-passed`, `hard-near`, `soft-passed`, `ahead`,
+  `not-in-feed` or `ended`.
+
+**`ephor deadline`** sets, sets aside or clears one or both deadlines of the
+matter whose feed id is `<ID>`, and at least one of `--soft` and `--hard` is
+given ([§FS-022-deadlines.7](functional-spec/FS-022-deadlines.md#7-setting-one)). It writes your deadlines and nothing else.
+`<WHEN>` is one token, and `ephor deadline --help` lists its forms
+([§FS-022-deadlines.7.1](functional-spec/FS-022-deadlines.md#71-how-a-time-is-written)):
+
+| Written | Means |
+|---|---|
+| `2026-12-10` | 23:59:59 that day, on this machine's clock |
+| `2026-12-10T17:00` (or `T17:00:00`) | that time, on this machine's clock |
+| `2026-12-10T17:00:00Z`, `2026-12-10T17:00:00+01:00` | that instant |
+| `3d`, `+3d`, `12h`, `2w`, `90m` | that long from now |
+| `none` | set aside what the source states (§15.2) |
+| `clear` | take your word back |
+
+Your bare date is the end of that day where you are, where a source's is the
+end of that day in UTC. Every form is written in full: a four-digit year, and
+the month, the day, the hour, the minute and the second in two digits each,
+with no 60th second, in the years 0001 to 9999. A length takes one `+` at most
+and lands on a whole second; `-3d` is read as the value it is, not as an
+option, and refused. Anything else is refused, naming every form that reads:
+`'tomorrow' is not a time ephor reads: write a date (2026-12-10), a date and time (2026-12-10T17:00), an instant with its offset, a length from now (3d, 12h, 2w), none or clear`.
+A time the clock skips, in the hour a change to summer time leaves out, is
+refused the same way, naming the gap, and one it passes twice takes the
+earlier. Even at the very edge of a change a time is read as the clock shows
+it: in Berlin, `2027-03-28T02:00`, the first minute the clock skips, is
+refused, and `2027-10-31T03:00`, the first after the hour it repeats, is
+`02:00:00Z` and not an hour earlier. A time already past
+is accepted, and the answer says how long ago it was.
+
+It answers with one sentence, the one `D` puts on the status line, with times
+on this machine's clock; where both flags are given, both are said, soft
+first. `--json` prints it as an `outcome`:
+
+```console
+$ ephor deadline github-issues:agent-grounds/ephor#412 --hard 2026-12-10
+hard deadline of 'agent-grounds/ephor#412 Ship the release notes' set to Dec 10 23:59 (in 7d); the source says Dec 20 23:59
+$ ephor deadline github-issues:agent-grounds/ephor#412 --soft none --json
+{
+  "ok": true,
+  "says": "soft deadline of 'agent-grounds/ephor#412 Ship the release notes' set aside; the source says Nov 24 23:59, and will be heard again if it says another time"
+}
+$ ephor deadline rhei:pins.3 --soft 2d --hard 2026-12-12T17:00
+soft deadline of 'Move the pin' set to Dec 6 10:00 (in 2d); the source says Dec 4 07:00; hard deadline of 'Move the pin' set to Dec 12 17:00 (in 9d); the source says Dec 17 00:59
+$ ephor deadline github-issues:agent-grounds/fissile#88 --soft clear
+your soft deadline of 'agent-grounds/fissile#88 Count generated files apart' cleared; it has none now
+```
+
+The task's `hard_deadline: "2026-12-16"` is a source's bare date, so it is the
+end of that day in UTC, which this clock reads as `Dec 17 00:59`. Every answer
+([§FS-022-deadlines.7.2](functional-spec/FS-022-deadlines.md#72-what-is-refused-and-what-is-said)):
+
+| Case | Answer |
+|---|---|
+| the id names no matter in the feed and no deadline kept | refused: `no matter '<id>' in the feed, and no deadline kept for it`; with `--project`, `no matter '<id>' in the feed of <project>, and no deadline kept for it` |
+| the id names a matter in more than one project, or more than one project keeps a deadline under it, and no `--project` says which | refused: `'<id>' names a matter in alpha and in beta; say which with --project alpha or --project beta` |
+| the matter is not in the feed, and a deadline is kept for it | only `clear` is taken; anything else: `'<title>' is not in the feed; its deadline can only be cleared` |
+| the matter is finished | only `clear` is taken; anything else: `'<title>' is finished, and a finished matter has no deadline` |
+| a time | `soft deadline of '<title>' set to Dec 8 23:59 (in 5d)`, then `; the source says Dec 20 23:59` where the source states another time, then `; the soft deadline is after the hard one` where it is |
+| `none`, and the source states one | `hard deadline of '<title>' set aside; the source says Dec 20 23:59, and will be heard again if it says another time` |
+| `none`, and the source states none | `the source states no hard deadline for '<title>'; yours was cleared`, or `; there was nothing to clear` |
+| `none`, and what the source states does not read | `the source states a hard deadline ephor cannot read ('next tuesday') for '<title>'; there is nothing to set aside`, then `, and yours was cleared` where you had set one |
+| `clear` | `your hard deadline of '<title>' cleared; the source's stands: Dec 20 23:59`, or `; it has none now`; on a finished matter `; '<title>' is finished, and a finished matter has no deadline` |
+
+A refusal about a matter that exists is an answer that did not happen: the
+sentence goes to standard error and the exit code is `1`, and under `--json`
+it is `{"ok": false, "says": "…"}` on standard output, as for every refused move
+(§12.4). An id that names nothing, or a matter in more than one project, is an
+error, with the same exit code and the same `--json` shape. `ephor deadline` is
+about the one matter it names, so it refuses the scope selectors.
+
+**An id two projects report is refused, not guessed.** Two projects may each
+report a matter under one id, as two status scripts that both say
+`release:notes` do, and each project keeps its own deadline for it (§15.7).
+`ephor deadline` then sets neither, names the projects, and `--project` says
+which ([§FS-022-deadlines.7](functional-spec/FS-022-deadlines.md#7-setting-one)):
+
+```console
+$ ephor deadline release:notes --hard 5d
+ERROR: 'release:notes' names a matter in alpha and in beta; say which with --project alpha or --project beta
+$ ephor deadline release:notes --project beta --hard 5d
+hard deadline of 'Beta release notes' set to Dec 9 15:20 (in 5d)
+```
+
+`D` never needs the word: the row it is asked on is one project's matter, and
+the move is made on that one.
+
+### 15.6 The Timing page, and `D`
+
+`T` opens the Timing page from every screen, and `T` or `Esc` closes it, back
+to the screen it was opened over ([§FS-022-deadlines.8](functional-spec/FS-022-deadlines.md#8-the-timing-page)). Opened over the board,
+the burn page or the Monitors page it takes that page's place, so closing it
+comes back to the screen that page was opened over. It shows the timing
+reading as `ephor timing` prints it, under the same header, with the id lines
+left out. It reads again when it is opened, your deadlines included, so one
+set with `ephor deadline` in another terminal is there; after a `D`; after a
+refresh lands; when the next crossing comes, even under the Monitors page; and
+once a minute, so how long is left ages while you look, and a deadline that
+passes while it is open is seen to pass. The cursor moves over the rows and
+the lines of what you set aside. Moving it scrolls the page so the heading of
+its group is in view on a group's first row, and the notes after the table on
+the last row; on a terminal too short for that, the cursor's row stays in view
+where it is.
+
+| Key | Does |
+|---|---|
+| `T` | open the page from any screen; again to close |
+| `j` `k`, arrows | move |
+| `Enter` | open the matter, as the overview does, and `Esc` from it comes back to the page with the cursor on the same row; a row not in the feed says `not in the feed; D, then hard clear or soft clear, takes its deadline away` |
+| `D` | set, set aside or clear the row's deadline |
+| `r` | fetch what the sources have now, as on the overview; the page reads again when it lands |
+| `Esc` | back to where you were |
+
+**`D`** asks for the deadline of the matter on the row under the cursor: on
+the overview, on Waiting's rows that are a matter, and on the Timing page
+([§FS-022-deadlines.8.2](functional-spec/FS-022-deadlines.md#82-d-on-any-row-that-is-a-matter)). The prompt is titled `deadline of <title>`, opens
+holding what is in force, each time written on your clock so that it reads
+back as the same instant — `hard 2026-12-10` for the end of a day,
+`soft 2026-12-08T17:00`, both pairs where both stand — and `none` for a
+deadline you set aside, `hard none`, so that `hard clear` written over it
+takes the setting-aside back. A time your clock passes
+twice is written with its offset where its second pass is meant,
+`soft 2027-10-31T02:30:00+01:00`. On a row not in the feed it opens holding
+`hard clear`, `soft clear` or both, for what is kept, since clearing is the one
+change such a row takes. It reads one line of one or two pairs, `soft <when>`
+and `hard <when>`, in either order, each `<when>` written as for
+`ephor deadline`. Its hint says so, and fits an 80-column terminal:
+
+```
+soft|hard <when>   2026-12-10 · 2026-12-10T17:00 · 3d · none · clear
+```
+
+**A pair sent as it opened is not your word.** It is left out of what is set,
+so `Enter` on the line unchanged says `nothing changed` and writes nothing: a
+deadline the source states stays the source's, to be heard again when the
+source moves it, and a crossing you put away stays put away. Add a pair to
+the line, and only that pair is set. `hard clear soft 2026-12-08` takes back
+your hard deadline and sets the soft one. A line that does not read opens the
+prompt again with the line kept, and says why on the status line:
+`'friday' is not a deadline ephor reads: write soft <when>, hard <when> or both`
+for a line that is not pairs, and the `<WHEN>` refusal above for a time that
+does not read, `hard friday` among them. The answer is the sentence
+`ephor deadline` prints, on the status line.
+
+### 15.7 Where your deadlines are kept
+
+What you set is kept in one file, `deadlines.json`, in ephor's data directory:
+`$XDG_DATA_HOME/ephor/deadlines.json`, else
+`~/.local/share/ephor/deadlines.json` ([§FS-022-deadlines.5](functional-spec/FS-022-deadlines.md#5-the-readers-deadlines-are-kept-on-this-machine)). It is the site's,
+like the rest of your configuration, and never in a project. Each entry is
+kept under its project and the matter's key, so two projects that report one
+id keep a deadline each, with what the matter was called when the entry was
+last written, so it can be listed after the matter's row is gone. After
+the first two answers of §15.5 the entry they wrote reads as below; the
+entries behind the table's other `(yours)` rows are kept beside it, and left
+out here:
+
+```json
+{
+  "version": 1,
+  "matters": {
+    "ephor": {
+      "github-issues:agent-grounds/ephor#412": {
+        "subject": "Issue\u0000agent-grounds/ephor#412",
+        "kind": "issue",
+        "title": "agent-grounds/ephor#412 Ship the release notes",
+        "url": "https://github.com/agent-grounds/ephor/issues/412",
+        "soft": {
+          "none": "2026-11-24T22:59:59Z"
+        },
+        "hard": {
+          "at": "2026-12-10T22:59:59Z"
+        },
+        "set_at": "2026-12-04T09:00:00Z"
+      }
+    }
+  }
+}
+```
+
+`none` is kept with the time it set aside. A reading never writes the file,
+and neither does a refresh. A write takes the file's lock, reads it again and
+replaces it whole, the new file on the disk before it takes the old one's
+place, so two writers at once do not erase each other's entries and a crash
+leaves one file or the other. An entry a write leaves with neither deadline is
+dropped. Nothing else prunes the file:
+
+- **An entry follows its matter when the row's key changes.** Where several
+  reports are one matter, the row carries the key of the fuller report, which
+  can change between refreshes; an entry is found among its project's entries
+  by the matter's key, else by the subject the reports share, and the next
+  write files it under the row's
+  current key ([§FS-022-deadlines.5.2](functional-spec/FS-022-deadlines.md#52-an-entry-follows-its-matter-when-the-rows-key-changes)).
+- **A matter that leaves the feed keeps its entry**, because absent is not
+  gone. It is listed `not in the feed` until `recent_days` after the latest of
+  its times passed, and by `--all` after that, and the one change it takes is
+  `clear` ([§FS-022-deadlines.5.3](functional-spec/FS-022-deadlines.md#53-a-matter-that-leaves-the-feed-keeps-its-entry)). So does an entry for a project the site no longer
+  watches: the reading over every watched project lists it the same way, its
+  project named.
+
+**It is in the data directory because it is the only copy**
+([§FS-022-deadlines.5.1](functional-spec/FS-022-deadlines.md#51-in-the-data-directory-because-they-are-the-only-copy)). A deadline you typed is in no source and cannot be
+fetched again, so it is not kept in the state directory, which is safe to
+delete (§1.3). Which crossings you put away is your read state, and stays in
+`seen.json` with the rest of it, so deleting the state directory brings back
+crossings already seen and never loses a deadline. Deleting `deadlines.json`
+loses every deadline you set.
+
+**A file that does not read stops every reading, and names itself**
+([§FS-022-deadlines.5.4](functional-spec/FS-022-deadlines.md#54-a-store-that-does-not-read-stops-the-reading-and-names-the-file)). A file that does not parse, or that says it was
+written by a newer ephor, is refused with one sentence:
+
+```text
+Cannot read the deadlines kept at /home/you/.local/share/ephor/deadlines.json: it says version 2, and this ephor reads version 1. Nothing was changed; repair or move the file.
+```
+
+So is a file that cannot be reached: a link to a file that is not there, as on
+a disk that is not mounted (`it links to <target>, which is not there`), a
+data directory, or a directory above it, that is a link to nothing
+(`<directory> links to <target>, which is not there`), a file where a
+directory should be, or a data directory ephor may not search. Only a file
+that is not there at all, in a directory that is there or that is not there
+yet either, is a store with nothing in it, and a write to a store that cannot
+be reached is refused with the same sentence and makes nothing. A refused file is never rewritten, truncated or
+read past: a feed read without your deadlines would look quiet with them
+silently gone, which is the failure the deadlines exist to prevent. A refresh
+does not read the file, so it goes on, and so do `ephor failures --item` and
+`ephor restart --item`, which find a matter's gate without its deadlines.
+`ephor doctor` says the same sentence, and where the file reads, how many
+deadlines it keeps and where, by the file's whole path: `deadlines   3 kept · /home/you/.local/share/ephor/deadlines.json`
+(§4.3.1).
+
+### 15.8 Where else a deadline shows
+
+- **The row.** On the overview, in `ephor feed` and in `ephor status <project>`,
+  a matter with a standing carries one phrase after its title —
+  `hard deadline passed 2d ago`, `hard deadline in 2d`,
+  `soft deadline passed 3h ago`, `soft deadline in 5d`, rounded as a row of
+  `ephor timing` is (§15.5) — red where the matter is pressing, yellow where
+  its soft deadline passed, and dim where it is ahead (§6.2). The colour ends
+  without ending the bold of a row that waits.
+- **The order.** On the overview, a category puts what waits first — a matter
+  that needs a response, and a pressing one — and then what is due: hard
+  deadline passed, hard deadline near, soft deadline passed, the earliest
+  deciding time first. Everything else follows newest first, and a deadline
+  ahead orders like none, because a date next month is no reason to read a
+  matter before today's news ([§FS-003-feed-categories.6](functional-spec/FS-003-feed-categories.md#6-inside-a-category-what-waits-comes-first-then-what-is-due)). `ephor feed` keeps
+  its order, newest first.
+- **Waiting.** The overview line says `deadlines: 2 due` before it names the
+  monitors, wherever something is due, and the footer offers `T timing`
+  ([§FS-019-waiting.3](functional-spec/FS-019-waiting.md#3-the-header-and-the-overview-line), §6). `ephor waiting --json` carries the count by
+  standing: `"deadlines": { "hard_passed": 1, "hard_near": 0, "soft_passed": 1 }`
+  under `overview`.
+- **The machine forms.** `ephor feed --json`, under each row's `raw.deadline`,
+  and the `EPHOR_RAW` a summoned command is handed, under `deadline` at its
+  top, carry what is in force and whose word it is, either deadline absent
+  where none is in force, and the whole key absent where neither is
+  ([§FS-022-deadlines.9](functional-spec/FS-022-deadlines.md#9-where-else-a-deadline-shows)):
+
+  ```json
+  "deadline": { "soft": { "at": "2026-12-08T23:59:59Z", "by": "source" },
+                "hard": { "at": "2026-12-10T22:59:59Z", "by": "reader" } }
+  ```
+
+  It is written at every reading and never cached.
+- **The work.** A brief may name `{soft_deadline}` and `{hard_deadline}`
+  (§8.3), and a summoned command reads `EPHOR_SOFT_DEADLINE` and
+  `EPHOR_HARD_DEADLINE` (§7.3): each the instant in force in RFC 3339, in UTC,
+  and empty where there is none ([§FS-005-dispatch.8.2](functional-spec/FS-005-dispatch.md#82-the-deadline-in-force-is-carried-too)).
+- **The doctor.** `ephor doctor` says how many deadlines are kept and where
+  (§4.3.1).

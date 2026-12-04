@@ -454,6 +454,29 @@ impl Item {
         awaiting(self.needs_response, &self.raw)
     }
 
+    /// The deadlines in force on this matter (§FS-022-deadlines.9): what the
+    /// reading wrote under `deadline`, the reader's word over the source's.
+    pub fn deadlines(&self) -> crate::deadline::Deadlines {
+        crate::deadline::Deadlines::of_raw(&self.raw)
+    }
+
+    /// Where its deadline stands (§FS-022-deadlines.3). None where nothing is
+    /// in force, and where the work is over: a finished matter has no
+    /// deadline (§FS-022-deadlines.1).
+    pub fn standing(&self, clock: crate::deadline::Clock) -> Option<crate::deadline::Standing> {
+        if self.is_finished() {
+            return None;
+        }
+        self.deadlines().standing(clock)
+    }
+
+    /// Its hard deadline is near or has passed, so it reads as waiting on the
+    /// reader without needing a response (§FS-022-deadlines.4.2).
+    pub fn pressing(&self, clock: crate::deadline::Clock) -> bool {
+        self.standing(clock)
+            .is_some_and(crate::deadline::Standing::pressing)
+    }
+
     /// The one mark a row shows of the files on its conversation, `📎N`
     /// (§FS-007-matters.3): N is the number of files on the newest turn of
     /// each discussion that awaits the reader, summed. Nothing while the row
@@ -513,6 +536,32 @@ impl Item {
         }
         None
     }
+}
+
+/// The order inside a category on the overview (§FS-003-feed-categories.6):
+/// what waits first — a response owed or a pressing deadline — then what is
+/// due by its standing, the earliest deciding time first, then the newest.
+pub fn in_category(a: &Item, b: &Item, clock: crate::deadline::Clock) -> std::cmp::Ordering {
+    let key = |item: &Item| {
+        let standing = item.standing(clock);
+        let waits =
+            item.needs_response || standing.is_some_and(crate::deadline::Standing::pressing);
+        let due = standing
+            .filter(|standing| standing.due())
+            .map(|standing| {
+                (
+                    standing.rank(),
+                    item.deadlines().deciding(clock).map(|(_, at)| at),
+                )
+            })
+            .unwrap_or((3, None));
+        (waits, due)
+    };
+    let ((a_waits, a_due), (b_waits, b_due)) = (key(a), key(b));
+    b_waits
+        .cmp(&a_waits)
+        .then(a_due.cmp(&b_due))
+        .then(b.updated_at.cmp(&a.updated_at))
 }
 
 #[cfg(test)]
@@ -822,5 +871,78 @@ mod tests {
             json!({ "repo": "app", "number": "101", "branch": "fix/7" }),
         );
         assert_eq!(forge.number().as_deref(), Some("101"));
+    }
+
+    fn clock() -> crate::deadline::Clock {
+        crate::deadline::Clock {
+            now: "2026-12-04T10:00:00Z".parse().unwrap(),
+            near: chrono::TimeDelta::days(3),
+        }
+    }
+
+    /// A row with what is in force annotated, `hard` days from the clock.
+    fn due(id: &str, hard: Option<i64>, soft: Option<i64>, minute: u32) -> Item {
+        let at = |days: i64| serde_json::json!({ "at": clock().now + chrono::TimeDelta::days(days), "by": "source" });
+        let mut deadline = serde_json::Map::new();
+        if let Some(days) = hard {
+            deadline.insert("hard".to_string(), at(days));
+        }
+        if let Some(days) = soft {
+            deadline.insert("soft".to_string(), at(days));
+        }
+        let mut item = item(
+            Some("open"),
+            format!("2026-12-01T10:{minute:02}:00Z").parse().unwrap(),
+        );
+        item.id = id.to_string();
+        item.raw = serde_json::json!({ (crate::deadline::IN_FORCE): deadline });
+        item
+    }
+
+    /// A finished matter has no deadline, whatever its row still carries
+    /// (§FS-022-deadlines.1).
+    #[test]
+    fn a_finished_matter_has_no_standing() {
+        let mut passed = due("passed", Some(-1), None, 0);
+        assert_eq!(
+            passed.standing(clock()),
+            Some(crate::deadline::Standing::HardPassed)
+        );
+        assert!(passed.pressing(clock()));
+        passed.state = Some("closed".to_string());
+        assert_eq!(passed.standing(clock()), None);
+        assert!(!passed.pressing(clock()));
+    }
+
+    /// What waits first, then what is due by its standing and time, then the
+    /// newest; a deadline ahead orders like none (§FS-003-feed-categories.6).
+    #[test]
+    fn inside_a_category_what_waits_comes_first_then_what_is_due() {
+        let mut answer = due("answer", None, None, 1);
+        answer.needs_response = true;
+        let mut rows = vec![
+            due("newest", None, None, 59),
+            due("ahead", Some(10), None, 58),
+            due("soft-late", None, Some(-1), 2),
+            due("soft-early", None, Some(-5), 3),
+            due("hard-near", Some(1), None, 4),
+            answer,
+            due("hard-passed", Some(-1), None, 5),
+            due("older", None, None, 0),
+        ];
+        rows.sort_by(|a, b| in_category(a, b, clock()));
+        assert_eq!(
+            rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            [
+                "hard-passed",
+                "hard-near",
+                "answer",
+                "soft-early",
+                "soft-late",
+                "newest",
+                "ahead",
+                "older",
+            ]
+        );
     }
 }

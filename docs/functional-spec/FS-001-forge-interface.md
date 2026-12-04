@@ -231,6 +231,29 @@ ephor degrades to what is answered rather than failing.
   notion of issue dependencies omits the list, which is different from claiming
   that the issue has none.
 
+  An issue, and a pull request alike, may also carry its **deadlines**:
+  `soft_deadline` and `hard_deadline`, each an RFC 3339 instant or a bare date,
+  the times by which the forge says the work should and must be done, and
+  `deadline_reason`, a few words on where the forge's date comes from, which
+  the timing reading repeats beside it ([§FS-022-deadlines.2.1](FS-022-deadlines.md#21-a-source-states-it-under-two-keys)). All three are
+  optional, and an implementation whose forge keeps no such date omits them,
+  which is silence rather than a statement that there is none.
+
+  A forge may keep a date that is a deadline by habit, such as the due date of
+  the milestone an issue or a pull request sits in. Where the forge makes that
+  the common meaning of the date, the implementation reads it as the **hard**
+  deadline without being asked, so that the date a forge keeps reaches the
+  reader with no set-up; the source's configuration names it the soft deadline
+  instead, or `off` for none, for a project whose habit is different, and then
+  the date is not asked for at all. The date is carried as the forge gives it,
+  never moved to the end of a day: a due date the forge keeps as the start of a
+  day in the owner's zone stays that instant. A deadline taken from a milestone
+  gives the milestone's title as its reason (`milestone v0.9`). A matter in no
+  milestone, or in one with no date, states nothing, and a closed milestone's
+  date still stands. Where the forge gives a matter but will not give its
+  milestone, the matter is reported all the same, stating no deadline from
+  one, and the refresh says so in a note.
+
   Where a source is configured to **follow a label**, an implementation also
   reports the open issues carrying it, whoever is in them. A label is the
   project's own word for what an issue is — a priority, a class of work — and
@@ -695,6 +718,12 @@ message order, identities, and the configured host. `comments: false` and
 issues with no comments cause no comment requests. A failed comment read does
 not remove its issue; successful sibling answers in a partial response are
 retained. Failure must not trigger a series of per-issue fallback requests.
+
+The milestone a deadline is read from ([§FS-001-forge-interface.1](FS-001-forge-interface.md#1-capabilities)) is one more
+field on each issue and pull request the searches already return: it costs no
+request and nothing per result. `github-threads` asks for it in the listing it
+already makes, and `github-notifications`, whose answer carries no milestone,
+does not ask for one per notice.
 
 With `open`, `authored`, and `participating` enabled, `updated_within_days: 0`,
 `limit: 1000`, and comments enabled, increasing closed history from 40 to 240

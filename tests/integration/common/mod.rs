@@ -264,6 +264,10 @@ pub fn env(tmp: &Path) -> Vec<(String, String)> {
             tmp.join("state").to_string_lossy().into_owned(),
         ),
         (
+            "XDG_DATA_HOME".to_string(),
+            tmp.join("data").to_string_lossy().into_owned(),
+        ),
+        (
             "EPHOR_STATUS_CONFIG".to_string(),
             tmp.join("status.json").to_string_lossy().into_owned(),
         ),

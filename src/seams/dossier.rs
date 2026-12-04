@@ -82,6 +82,14 @@ const META_PREFIX: &str = "EPHOR_META_";
 /// its key is listed here.
 pub const META_KEYS: &str = "EPHOR_META_KEYS";
 
+/// The matter's soft deadline in force, the instant in RFC 3339 in UTC, and
+/// empty where none is in force (§FS-006-project-interface.3).
+pub const SOFT_DEADLINE: &str = "EPHOR_SOFT_DEADLINE";
+
+/// Its hard deadline in force, written the same way
+/// (§FS-006-project-interface.3).
+pub const HARD_DEADLINE: &str = "EPHOR_HARD_DEADLINE";
+
 /// The variable one `meta` key is read under (§FS-006-project-interface.3).
 /// One direction only: the variable is derived from the key, never the key
 /// from the variable.
@@ -132,6 +140,16 @@ fn with_forest(mut pairs: Vec<(String, String)>, forest: Option<&Forest>) -> Vec
     pairs
 }
 
+/// The deadline names on a summons about no matter: set, and empty, so a
+/// command never reads another matter's deadline as this one's
+/// (§FS-006-project-interface.3).
+fn no_deadline() -> [(String, String); 2] {
+    [
+        (SOFT_DEADLINE.to_string(), String::new()),
+        (HARD_DEADLINE.to_string(), String::new()),
+    ]
+}
+
 /// A summons about a project rather than one of its matters — a status
 /// command, a check verb asked of the whole forest.
 pub fn of_project(
@@ -141,7 +159,9 @@ pub fn of_project(
     organization: Option<&Organization>,
     forest: Option<&Forest>,
 ) -> Vec<(String, String)> {
-    with_forest(place(project, root, workspace, organization), forest)
+    let mut pairs = place(project, root, workspace, organization);
+    pairs.extend(no_deadline());
+    with_forest(pairs, forest)
 }
 
 /// A summons about a branch rather than a matter — what a branch row's menu
@@ -190,6 +210,7 @@ pub fn of_branch(
         // not list it (§FS-006-project-interface.3).
         (META_KEYS.to_string(), String::new()),
     ]);
+    pairs.extend(no_deadline());
     with_forest(pairs, forest)
 }
 
@@ -214,6 +235,7 @@ pub fn of_item(
         .map(String::from)
         .or_else(|| branch.map(|branch| branch.branch.clone()))
         .unwrap_or_default();
+    let [(_, soft), (_, hard)] = crate::work::dossier::deadlines_in_force(item);
     let mut pairs = place(&item.project, root, workspace, organization);
     pairs.extend([
         ("EPHOR_ITEM_ID".to_string(), item.id.clone()),
@@ -221,6 +243,10 @@ pub fn of_item(
         ("EPHOR_KIND".to_string(), item.kind.label().to_string()),
         ("EPHOR_TITLE".to_string(), item.title.clone()),
         ("EPHOR_URL".to_string(), string(&item.url)),
+        // The deadlines in force, read as the brief reads them
+        // (§FS-006-project-interface.3, §FS-005-dispatch.8.2).
+        (SOFT_DEADLINE.to_string(), soft),
+        (HARD_DEADLINE.to_string(), hard),
         ("EPHOR_STATE".to_string(), string(&item.state)),
         ("EPHOR_BRANCH".to_string(), branch_name),
         (
@@ -396,6 +422,48 @@ mod tests {
         let pairs = of_project("widget", root, root, Some(&rootless), None);
         assert_eq!(value(&pairs, "EPHOR_ORG"), "personal");
         assert_eq!(value(&pairs, "EPHOR_ORG_ROOT"), "");
+    }
+
+    /// A matter's deadlines in force reach the command under two fixed names,
+    /// each the instant in RFC 3339 in UTC, whoever said it, and empty where
+    /// none is in force; a branch and a project are told both, empty
+    /// (§FS-006-project-interface.3).
+    #[test]
+    fn the_deadlines_in_force_are_named_and_a_summons_about_no_matter_names_them_empty() {
+        let root = Path::new("/w");
+        let due = item(
+            ItemKind::Issue,
+            "test:7",
+            json!({ "deadline": {
+                "soft": { "at": "2026-12-08T16:00:00Z", "by": "reader" },
+                "hard": { "at": "2026-12-10T22:59:59Z", "by": "source" }
+            } }),
+        );
+        let pairs = of_item(&due, root, root, None, None, None);
+        assert_eq!(value(&pairs, SOFT_DEADLINE), "2026-12-08T16:00:00Z");
+        assert_eq!(value(&pairs, HARD_DEADLINE), "2026-12-10T22:59:59Z");
+
+        let only_hard = item(
+            ItemKind::Issue,
+            "test:8",
+            json!({ "deadline": { "hard": { "at": "2026-12-10T22:59:59Z", "by": "source" } } }),
+        );
+        let pairs = of_item(&only_hard, root, root, None, None, None);
+        assert_eq!(value(&pairs, SOFT_DEADLINE), "");
+        assert_eq!(value(&pairs, HARD_DEADLINE), "2026-12-10T22:59:59Z");
+
+        for (shape, pairs) in [
+            ("branch", of_branch("widget", root, root, None, None, None)),
+            ("project", of_project("widget", root, root, None, None)),
+        ] {
+            for name in [SOFT_DEADLINE, HARD_DEADLINE] {
+                let told = pairs
+                    .iter()
+                    .find(|(candidate, _)| candidate == name)
+                    .unwrap_or_else(|| panic!("a {shape} summons left {name} out: {pairs:?}"));
+                assert_eq!(told.1, "", "a {shape} summons answered {name}");
+            }
+        }
     }
 
     fn item(kind: ItemKind, id: &str, raw: serde_json::Value) -> Item {

@@ -80,6 +80,10 @@ fn feed_env(tmp: &Path) -> Vec<(String, String)> {
             tmp.join("state").to_string_lossy().into_owned(),
         ),
         (
+            "XDG_DATA_HOME".to_string(),
+            tmp.join("data").to_string_lossy().into_owned(),
+        ),
+        (
             "EPHOR_STATUS_CONFIG".to_string(),
             tmp.join("status.json").to_string_lossy().into_owned(),
         ),
@@ -670,6 +674,55 @@ fn status_check_exits_4_on_unread_needs_response() {
     cmd.args(["status", "demo", "--cached", "--check"])
         .assert()
         .code(0);
+}
+
+/// A row says where its deadline stands after its title (§FS-022-deadlines.9),
+/// and a matter whose hard deadline passed reads as waiting while it is unread
+/// though nobody asked it anything: `ephor status --check` exits `4` for it
+/// until it is marked read, and `0` after (§FS-022-deadlines.4.2,
+/// §FS-022-deadlines.4.3).
+#[test]
+fn a_passed_hard_deadline_is_said_on_its_row_and_waits_until_it_is_read() {
+    let tmp = tempdir();
+    // Two and a half days ago, so the row says `2d ago` whatever the second.
+    let passed = (chrono::Utc::now() - chrono::TimeDelta::hours(60)).to_rfc3339();
+    let mut answer = custom_answer(None, "waiting", None, json!({ "hard_deadline": passed }));
+    answer["needs_response"] = json!(false);
+    write_custom_answer_fixture(tmp.path(), &answer);
+    refresh_custom_answer(tmp.path());
+    assert_eq!(custom_answer_matter(tmp.path())["needs_response"], false);
+
+    let ephor = || {
+        let mut cmd = ephor_cmd();
+        for (key, value) in feed_env(tmp.path()) {
+            cmd.env(key, value);
+        }
+        cmd
+    };
+    ephor()
+        .args(["feed"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "fixed polling matter  hard deadline passed 2d ago",
+        ))
+        .stdout(predicate::str::contains("← needs response"));
+    ephor()
+        .args(["status", "demo", "--cached", "--check"])
+        .assert()
+        .code(4);
+
+    ephor().args(["mark-read", "--all"]).assert().success();
+    ephor()
+        .args(["status", "demo", "--cached", "--check"])
+        .assert()
+        .code(0);
+    // Put away, not gone: the row still says it.
+    ephor()
+        .args(["feed"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("hard deadline passed 2d ago"));
 }
 
 /// A fake `gh` for the reviewing path: the user is cited on PR 77 and the

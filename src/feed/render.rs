@@ -5,7 +5,8 @@ use std::io::IsTerminal;
 
 use chrono::{DateTime, Utc};
 
-use crate::feed::cache::{ProjectFeed, Seen};
+use crate::deadline::{Clock, Standing};
+use crate::feed::cache::{is_unread_at, ProjectFeed, Seen};
 use crate::feed::model::{Item, ItemKind};
 
 pub struct Style {
@@ -44,8 +45,10 @@ impl Style {
         self.paint("33", text)
     }
 
+    /// Bold that holds over what is painted inside it: an inner reset ends
+    /// every attribute, bold among them, so bold is opened again after each.
     pub fn bold(&self, text: &str) -> String {
-        self.paint("1", text)
+        self.paint("1", &text.replace("\x1b[0m", "\x1b[0m\x1b[1m"))
     }
 
     pub fn dim(&self, text: &str) -> String {
@@ -102,15 +105,17 @@ pub fn ago(now: DateTime<Utc>, then: DateTime<Utc>) -> String {
 
 /// One project's status reading, headed by its age: the oldest asking of its
 /// own histories, never the last refresh run that touched it
-/// (§FS-011-command-line.12, [`crate::feed::age`]).
+/// (§FS-011-command-line.12, [`crate::feed::age`]). Its rows are judged at
+/// `clock`, which is what a deadline stands against (§FS-022-deadlines.9).
 pub fn render_project(
     feed: &ProjectFeed,
     age_of: Option<DateTime<Utc>>,
     seen: &Seen,
     style: &Style,
     recent_days: u64,
+    clock: Clock,
 ) {
-    let now = Utc::now();
+    let now = clock.now;
     match age_of {
         Some(fetched) if age(now, fetched) == "now" => {
             println!("{}  (fetched just now)", style.bold(&feed.project))
@@ -175,23 +180,35 @@ pub fn render_project(
             .iter()
             .filter(|item| item.kind == kind && !item.is_finished())
         {
-            println!("{}", render_item_line(item, feed, seen, style, false, now));
+            println!(
+                "{}",
+                render_item_line(item, feed, seen, style, false, clock)
+            );
         }
     }
     for item in items.iter().filter(|item| item.is_finished()) {
-        println!("{}", render_item_line(item, feed, seen, style, false, now));
+        println!(
+            "{}",
+            render_item_line(item, feed, seen, style, false, clock)
+        );
     }
 }
 
+/// One row of `ephor feed` and `ephor status <project>`, judged at `clock`:
+/// `*` where it moved or a deadline crossed since the reader put it away
+/// (§FS-003-feed-categories.2), the deadline's phrase after the title
+/// (§FS-022-deadlines.9), and `← needs response` where it awaits an answer or
+/// its hard deadline is near or passed (§FS-022-deadlines.4.2).
 pub fn render_item_line(
     item: &Item,
     feed: &ProjectFeed,
     seen: &Seen,
     style: &Style,
     with_project: bool,
-    now: DateTime<Utc>,
+    clock: Clock,
 ) -> String {
-    let unread = crate::feed::cache::is_unread(seen, item);
+    let now = clock.now;
+    let unread = is_unread_at(seen, item, clock);
     let marker = if unread { "*" } else { " " };
     let mut line = format!("  {marker} {:<6} ", item.kind.label());
     if with_project {
@@ -200,6 +217,11 @@ pub fn render_item_line(
     line.push_str(&format!("{:<4}  ", age(now, item.updated_at)));
 
     let mut title = item.title.clone();
+    // The same words the overview says after the title, coloured by where the
+    // deadline stands (§FS-022-deadlines.9, §REQ-002-parity.2).
+    if let Some(phrase) = deadline_phrase(item, clock, style) {
+        title = format!("{title}  {phrase}");
+    }
     if let Some(state) = &item.state {
         title = format!("{title}  [{state}]");
     }
@@ -220,7 +242,7 @@ pub fn render_item_line(
     }
     if feed.is_stale(item) {
         title = style.dim(&format!("{title} (stale)"));
-    } else if item.needs_response {
+    } else if item.needs_response || item.pressing(clock) {
         title = style.bold(&format!("{title}  ← needs response"));
     }
     line.push_str(&title);
@@ -228,6 +250,19 @@ pub fn render_item_line(
         line.push_str(&format!("  {}", style.dim(url)));
     }
     line
+}
+
+/// The row's deadline phrase (§FS-022-deadlines.9): red where the matter is
+/// pressing, amber where its soft deadline passed, dim where it is ahead. None
+/// where it has no standing, finished matters included (§FS-022-deadlines.1).
+fn deadline_phrase(item: &Item, clock: Clock, style: &Style) -> Option<String> {
+    item.standing(clock)?;
+    let (standing, phrase) = crate::deadline::phrase(&item.deadlines(), clock)?;
+    Some(match standing {
+        Standing::HardPassed | Standing::HardNear => style.red(&phrase),
+        Standing::SoftPassed => style.amber(&phrase),
+        Standing::Ahead => style.dim(&phrase),
+    })
 }
 
 /// The forge's refusal and the reasons it gave, verbatim
@@ -308,21 +343,28 @@ pub fn render_failures(
     }
 }
 
+/// One project's row of the `ephor status` summary, judged at `clock`: what
+/// is unread, a deadline crossing the reader has not put away included
+/// (§FS-003-feed-categories.2), and what waits among it, a pressing deadline
+/// counted with what needs a response (§FS-022-deadlines.4.2).
 pub fn render_summary_row(
     feed: &ProjectFeed,
     seen: &Seen,
     recent_days: u64,
+    clock: Clock,
 ) -> (String, usize, usize, usize) {
-    let now = Utc::now();
+    let now = clock.now;
     let visible = || {
         feed.items()
             .filter(|item| item.is_visible(now, recent_days))
     };
     let unread = visible()
-        .filter(|item| crate::feed::cache::is_unread(seen, item))
+        .filter(|item| is_unread_at(seen, item, clock))
         .count();
     let needs = visible()
-        .filter(|item| item.needs_response && crate::feed::cache::is_unread(seen, item))
+        .filter(|item| {
+            (item.needs_response || item.pressing(clock)) && is_unread_at(seen, item, clock)
+        })
         .count();
     // A red gate is a fact about a row, not a row of its own
     // (§FS-007-matters.5), so this counts the matters whose gate is red
@@ -360,6 +402,10 @@ mod tests {
     #[test]
     fn the_kind_never_runs_into_the_next_column() {
         let now = Utc::now();
+        let clock = Clock {
+            now,
+            near: crate::deadline::near_default(),
+        };
         let style = Style { color: false };
         let feed = ProjectFeed::default();
         let seen = Seen::default();
@@ -377,13 +423,163 @@ mod tests {
                 updated_at: now,
                 raw: serde_json::json!({}),
             };
-            let line = render_item_line(&item, &feed, &seen, &style, true, now);
+            let line = render_item_line(&item, &feed, &seen, &style, true, clock);
             assert!(
                 line.starts_with(&format!("  * {label:<6} demo ")),
                 "{line:?}"
             );
-            let line = render_item_line(&item, &feed, &seen, &style, false, now);
+            let line = render_item_line(&item, &feed, &seen, &style, false, clock);
             assert!(line.starts_with(&format!("  * {label:<6} now")), "{line:?}");
         }
+    }
+
+    fn clock() -> Clock {
+        Clock {
+            now: "2026-12-04T10:00:00Z".parse().unwrap(),
+            near: chrono::TimeDelta::days(3),
+        }
+    }
+
+    /// An open issue whose deadlines in force are `deadline`, as the reading
+    /// writes them under `raw.deadline` (§FS-022-deadlines.9), read on
+    /// Dec 1.
+    fn issue(deadline: serde_json::Value) -> Item {
+        Item {
+            id: "github-issues:acme/widget#412".to_string(),
+            project: "widget".to_string(),
+            source: "github-issues".to_string(),
+            kind: ItemKind::Issue,
+            role: None,
+            title: "Ship the release notes".to_string(),
+            url: None,
+            state: Some("open".to_string()),
+            needs_response: false,
+            updated_at: "2026-12-01T00:00:00Z".parse().unwrap(),
+            raw: serde_json::json!({ "deadline": deadline }),
+        }
+    }
+
+    /// `hours` from the clock's now, as the annotation states one.
+    fn stated(hours: i64) -> serde_json::Value {
+        let at = clock().now + chrono::TimeDelta::hours(hours);
+        serde_json::json!({ "at": at.to_rfc3339(), "by": "source" })
+    }
+
+    /// §FS-022-deadlines.9: a row with a standing carries one phrase after
+    /// its title and before its state, red where it is pressing, amber where
+    /// its soft deadline passed and dim where it is ahead; a finished matter
+    /// carries none (§FS-022-deadlines.1).
+    #[test]
+    fn the_row_says_where_its_deadline_stands_in_its_colour() {
+        let feed = ProjectFeed::default();
+        let seen = Seen::default();
+        let colored = Style::colored(true);
+        let cases = [
+            (
+                serde_json::json!({ "hard": stated(-60) }),
+                "hard deadline passed 2d ago",
+                "31",
+            ),
+            (
+                serde_json::json!({ "hard": stated(60) }),
+                "hard deadline in 3d",
+                "31",
+            ),
+            (
+                serde_json::json!({ "soft": stated(-3), "hard": stated(300) }),
+                "soft deadline passed 3h ago",
+                "33",
+            ),
+            (
+                serde_json::json!({ "soft": stated(132) }),
+                "soft deadline in 6d",
+                "2",
+            ),
+        ];
+        for (deadline, phrase, code) in cases {
+            let item = issue(deadline);
+            let plain =
+                render_item_line(&item, &feed, &seen, &Style::colored(false), false, clock());
+            assert!(
+                plain.contains(&format!("Ship the release notes  {phrase}  [open]")),
+                "{plain:?}"
+            );
+            let line = render_item_line(&item, &feed, &seen, &colored, false, clock());
+            assert!(
+                line.contains(&format!("\x1b[{code}m{phrase}\x1b[0m")),
+                "{line:?}"
+            );
+        }
+        let mut finished = issue(serde_json::json!({ "hard": stated(-60) }));
+        finished.state = Some("closed".to_string());
+        let line = render_item_line(
+            &finished,
+            &feed,
+            &seen,
+            &Style::colored(false),
+            false,
+            clock(),
+        );
+        assert!(!line.contains("deadline"), "{line:?}");
+        assert!(!line.contains("needs response"), "{line:?}");
+        let none = render_item_line(
+            &issue(serde_json::Value::Null),
+            &feed,
+            &seen,
+            &Style::colored(false),
+            false,
+            clock(),
+        );
+        assert!(!none.contains("deadline"), "{none:?}");
+    }
+
+    /// §FS-022-deadlines.4.2: on a terminal the red phrase of a pressing row
+    /// does not end the bold the row is in, so `← needs response` is as bold
+    /// as the rest of it.
+    #[test]
+    fn the_red_phrase_does_not_end_the_bold_of_a_pressing_row() {
+        let item = issue(serde_json::json!({ "hard": stated(-60) }));
+        let line = render_item_line(
+            &item,
+            &ProjectFeed::default(),
+            &Seen::default(),
+            &Style::colored(true),
+            false,
+            clock(),
+        );
+        let before = &line[..line.find("← needs response").expect("it waits")];
+        let last = &before[before.rfind("\x1b[").expect("painted")..];
+        assert!(last.starts_with("\x1b[1m"), "{line:?}");
+        assert!(before.contains("\x1b[31mhard deadline passed 2d ago\x1b[0m"));
+    }
+
+    /// §FS-022-deadlines.4.1, §FS-022-deadlines.4.2: a read matter whose hard
+    /// deadline passed since is marked unread and reads as waiting; marking
+    /// it read with the crossings put away takes the mark off, and it still
+    /// reads as waiting, because putting a reminder away is not doing the work
+    /// (§FS-022-deadlines.4.3).
+    #[test]
+    fn a_crossing_marks_the_row_unread_and_a_pressing_row_waits() {
+        let feed = ProjectFeed::default();
+        let style = Style::colored(false);
+        let item = issue(serde_json::json!({ "hard": stated(-60) }));
+        let matter = crate::matter::Matter::of_item(&item);
+        let mut seen = Seen::default();
+        seen.insert(item.id.clone(), crate::feed::cache::Mark::of(&matter));
+        let line = render_item_line(&item, &feed, &seen, &style, false, clock());
+        assert!(line.starts_with("  * issue "), "{line:?}");
+        assert!(line.ends_with("← needs response"), "{line:?}");
+        seen.insert(
+            item.id.clone(),
+            crate::feed::cache::Mark::of_at(&matter, clock()),
+        );
+        let line = render_item_line(&item, &feed, &seen, &style, false, clock());
+        assert!(line.starts_with("    issue "), "{line:?}");
+        assert!(line.ends_with("← needs response"), "{line:?}");
+        // Ahead is no reason to wait, and the summary counts what is unread
+        // and what waits by the same rules.
+        let ahead = issue(serde_json::json!({ "soft": stated(132) }));
+        let line = render_item_line(&ahead, &feed, &Seen::default(), &style, false, clock());
+        assert!(!line.contains("needs response"), "{line:?}");
     }
 }

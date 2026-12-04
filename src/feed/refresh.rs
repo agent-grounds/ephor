@@ -506,7 +506,12 @@ pub fn refresh_project_when(
         _ => collect_sources(&blocks, &ctx, |_, block, ctx| fetch_block(block, ctx)),
     };
 
-    let mut notes: Vec<String> = Vec::new();
+    // What a block answered but could not carry whole is said once, as its
+    // source's (§FS-022-deadlines.2.1).
+    let mut notes: Vec<String> = results
+        .iter()
+        .flat_map(|(name, answer)| answer.blocks.iter().flat_map(|block| block.notes_of(name)))
+        .collect();
 
     // Checkout sources read the forest itself, where there is one on disk
     // (§AR-008-pipeline.1). A task store is a project-native thing that
@@ -1214,6 +1219,10 @@ pub fn refresh_shared(
 
     let blocks: Vec<&Value> = config.sources.iter().filter(narrowed).collect();
     let results = collect_sources(&blocks, &ctx, |_, block, ctx| fetch_block(block, ctx));
+    let notes: Vec<String> = results
+        .iter()
+        .flat_map(|(name, answer)| answer.blocks.iter().flat_map(|block| block.notes_of(name)))
+        .collect();
     let asked_histories: Vec<Asked> = results
         .iter()
         .map(|(name, answer)| Asked {
@@ -1340,8 +1349,9 @@ pub fn refresh_shared(
     Ok(RefreshOutcome {
         item_count,
         failures,
-        // Shared sources are forge readers; no store answers here.
-        notes: Vec::new(),
+        // Shared sources are forge readers; no store answers here, and what a
+        // forge would not give of an answer it gave is said all the same.
+        notes,
         contributions,
         asked: asked_histories,
     })
@@ -1679,6 +1689,7 @@ mod tests {
     fn block(answers: Vec<(&'static str, std::result::Result<Vec<Item>, String>)>) -> Fetched {
         Fetched {
             samples: None,
+            notes: Vec::new(),
             declared: Some(vec!["pull-requests", "issues"]),
             answers: answers
                 .into_iter()
@@ -1775,6 +1786,7 @@ mod tests {
         let now = Utc::now();
         let issues = || Fetched {
             samples: None,
+            notes: Vec::new(),
             declared: Some(vec!["issues"]),
             answers: vec![(Some("issues"), Ok(vec![forge_item("ticket")]))],
         };
@@ -1887,6 +1899,7 @@ mod tests {
         legacy.histories[0].cursor = Some("keep-cursor".to_string());
         let issues = || Fetched {
             samples: None,
+            notes: Vec::new(),
             declared: Some(vec!["issues"]),
             answers: vec![(Some("issues"), Ok(Vec::new()))],
         };

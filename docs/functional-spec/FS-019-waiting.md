@@ -322,6 +322,16 @@ a quiet screen still says when the watch itself has degraded
 ([§FS-021-monitors.20.1](FS-021-monitors.md#201-waitings-overview-line-names-the-monitors)). On the screen the footer adds `M opens them`;
 `ephor waiting` prints the line without it.
 
+Where any matter the overview would show is due — its hard deadline passed or
+near, or its soft deadline passed ([§FS-022-deadlines.3](FS-022-deadlines.md#3-where-a-deadline-stands)) — the line says how
+many before it names the monitors:
+`overview: 143 matters · 12 changed since you looked   deadlines: 2 due   monitors: 1 down · 2 unknown`.
+It is counted whether or not the reader has put the crossing away, because
+putting a reminder away is not doing the work ([§FS-022-deadlines.4.3](FS-022-deadlines.md#43-putting-it-away-lasts-until-the-next-crossing)), and it is
+not there at all where nothing is due. `ephor waiting --json` carries the same
+count by standing under `overview.deadlines`. On the screen the footer's keys
+gain `T timing`, which opens the Timing page ([§FS-022-deadlines.8](FS-022-deadlines.md#8-the-timing-page)).
+
 ## 4. Keys
 
 One cursor runs over the rows of all three sections, top to bottom, with the
@@ -350,6 +360,8 @@ motion keys every screen has.
 - `;` and `$` open the operations board and the burn page over the screen, as
   they do everywhere ([§FS-005-dispatch.15](FS-005-dispatch.md#15-every-operation-is-visible-in-one-place), [§FS-013-burn.8](FS-013-burn.md#8-the-page-and-its-command)).
 - `M` opens the Monitors page, as it does everywhere ([§FS-021-monitors.18.1](FS-021-monitors.md#181-m-opens-it-from-any-screen)).
+- `T` opens the Timing page, as it does everywhere ([§FS-022-deadlines.8](FS-022-deadlines.md#8-the-timing-page)), and
+  `D` on a row that is a matter sets its deadline ([§FS-022-deadlines.8.2](FS-022-deadlines.md#82-d-on-any-row-that-is-a-matter)).
 - `r` refreshes, and `q` leaves.
 
 `esc` from a screen opened from Waiting comes back to Waiting, and `esc` from

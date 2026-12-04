@@ -108,6 +108,34 @@ pub const META_PREFIX: &str = "meta.";
 /// missing (§FS-005-dispatch.15.1).
 pub const META: &str = "meta";
 
+/// The two fields a brief may name for the matter's deadlines in force
+/// (§FS-005-dispatch.8.2). They are prose fields only: never in
+/// [`Subject::placeholders`], the half a path is rendered from, because the
+/// reader may move a deadline while its work is open, and a path naming one
+/// is refused (§DF-002-path-fields-stable).
+pub const DEADLINE_FIELDS: [&str; 2] = [crate::deadline::SOFT, crate::deadline::HARD];
+
+/// The matter's deadlines in force, under [`DEADLINE_FIELDS`]: each the
+/// instant in RFC 3339, in UTC, and empty where none is in force
+/// (§FS-005-dispatch.8.2). A finished matter has none (§FS-022-deadlines.1).
+/// One reading for the brief and the summons alike, so the two cannot
+/// disagree (§FS-006-project-interface.3).
+pub fn deadlines_in_force(item: &Item) -> [(&'static str, String); 2] {
+    let deadlines = match item.is_finished() {
+        true => crate::deadline::Deadlines::default(),
+        false => item.deadlines(),
+    };
+    [crate::deadline::Which::Soft, crate::deadline::Which::Hard].map(|which| {
+        (
+            which.key(),
+            deadlines
+                .get(which)
+                .map(|stated| stated.at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                .unwrap_or_default(),
+        )
+    })
+}
+
 /// Whether a template name is the open one, which this matter may or may not
 /// answer (§FS-005-dispatch.25). Such a name is a field of a matter rather
 /// than an unknown name, so it is empty in prose and withholds an entry
@@ -177,6 +205,17 @@ impl Subject<'_> {
         values.extend(
             said.into_iter()
                 .map(|(key, value)| (Cow::Owned(format!("{META_PREFIX}{key}")), value)),
+        );
+        values
+    }
+
+    /// Everything a brief may name: [`Subject::placeholders`], and the
+    /// deadlines in force, which prose may carry and a path may not
+    /// (§FS-005-dispatch.8.2).
+    pub fn prose(&self) -> BTreeMap<Cow<'static, str>, String> {
+        let mut values = self.placeholders();
+        values.extend(
+            deadlines_in_force(self.item).map(|(name, value)| (Cow::Borrowed(name), value)),
         );
         values
     }
@@ -471,11 +510,13 @@ pub fn named(template: &str) -> Vec<String> {
     names
 }
 
-/// The one name a path may never take (§FS-005-dispatch.34): `{reply}` is
+/// The names a path may never take (§FS-005-dispatch.34): `{reply}` is
 /// where ephor writes a proposed answer for the matter
 /// (§FS-005-dispatch.13), which is a place rather than a fact about it — and
-/// on the sweep that has no matter at all there is no answer to place.
-const NOT_IN_A_PATH: &str = "reply";
+/// on the sweep that has no matter at all there is no answer to place. The
+/// deadlines are facts that may move while the work is open
+/// (§FS-005-dispatch.8.2).
+const NOT_IN_A_PATH: [&str; 3] = ["reply", DEADLINE_FIELDS[0], DEADLINE_FIELDS[1]];
 
 /// Where a ticket's words came from, where they came from a file
 /// (§FS-005-dispatch.34.2).
@@ -578,7 +619,9 @@ fn read_instruction(
     values: &BTreeMap<Cow<'static, str>, String>,
 ) -> std::result::Result<(Instruction, Vec<u8>), String> {
     let mut answerable = values.clone();
-    answerable.remove(NOT_IN_A_PATH);
+    for name in NOT_IN_A_PATH {
+        answerable.remove(name);
+    }
     if let Some(name) = named(template)
         .into_iter()
         .find(|name| !answerable.contains_key(name.as_str()))
@@ -1613,6 +1656,66 @@ mod tests {
         let mut values = subject.placeholders();
         values.insert(Cow::Borrowed("reply"), "/w/panta/answer.md".to_string());
         values
+    }
+
+    /// The deadlines in force reach a brief under two prose fields, each the
+    /// instant in RFC 3339 in UTC and empty where none is in force; a finished
+    /// matter has none. A path naming either is refused, because the reader
+    /// may move a deadline while its work is open (§FS-005-dispatch.8.2).
+    #[test]
+    fn a_brief_names_the_deadlines_in_force_and_a_path_may_not() {
+        let due = item(json!({ "deadline": {
+            "soft": { "at": "2026-12-08T16:00:00Z", "by": "source" },
+            "hard": { "at": "2026-12-10T22:59:59Z", "by": "reader" }
+        } }));
+        let checkout = checkout();
+        let subject = Subject {
+            item: &due,
+            checkout: &checkout,
+            root: Path::new("/w"),
+            organization: None,
+        };
+        let prose = subject.prose();
+        assert_eq!(
+            render("soft {soft_deadline}, hard {hard_deadline}", &prose),
+            "soft 2026-12-08T16:00:00Z, hard 2026-12-10T22:59:59Z"
+        );
+        // Never in the half a path is rendered from.
+        for name in DEADLINE_FIELDS {
+            assert!(!subject.placeholders().contains_key(name), "{name}");
+        }
+
+        // Empty where nothing is in force, and where the work is over.
+        let quiet = item(json!({}));
+        let mut over = item(due.raw.clone());
+        over.state = Some("merged".to_string());
+        for matter in [&quiet, &over] {
+            assert_eq!(
+                deadlines_in_force(matter),
+                [
+                    ("soft_deadline", String::new()),
+                    ("hard_deadline", String::new())
+                ],
+                "{}",
+                matter.raw
+            );
+        }
+
+        // A work root and a brief's file are paths, and refuse the name.
+        let refused = subject
+            .work_root("{root}/due-{hard_deadline}")
+            .expect_err("a work root may not name a deadline");
+        assert!(refused.contains("{hard_deadline}"), "{refused}");
+        let refused = brief(&keeping(None, Some("{root}/{soft_deadline}.md")), &prose)
+            .expect_err("a brief's file may not name a deadline");
+        assert!(refused.contains("{soft_deadline}"), "{refused}");
+        // And a brief in prose names it freely.
+        assert_eq!(
+            brief(&keeping(Some("ship by {hard_deadline}"), None), &prose)
+                .expect("prose carries it")
+                .text,
+            "ship by 2026-12-10T22:59:59Z"
+        );
     }
 
     /// The published test vectors (FIPS 180-4 and RFC 6234): the hash goes

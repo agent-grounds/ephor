@@ -187,6 +187,29 @@ fn plans(store: &Store, project: &str) -> Result<(Vec<Item>, Vec<String>), Strin
                 "plan": path.to_string_lossy(),
                 "task_root": store.path.to_string_lossy(),
             });
+            // The two names a task states its deadlines under are the store's
+            // word on them too, so they are carried where every source states
+            // one, as the store wrote them, and left in `meta` for a selector
+            // already keying off them (§FS-006-project-interface.7). A value
+            // that is not a time is dropped where it is read, listed by the
+            // timing reading, and said with the store's answer
+            // (§FS-022-deadlines.2.1, §FS-022-deadlines.6.4).
+            for key in [crate::deadline::SOFT, crate::deadline::HARD] {
+                let Some(value) = said.values.get(key) else {
+                    continue;
+                };
+                raw[key] = value.clone();
+                let text = value
+                    .as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| value.to_string());
+                if !value.is_string() || crate::deadline::read_source(&text).is_none() {
+                    notes.push(format!(
+                        "{id}: {key} '{text}' is not a time ephor reads: {}",
+                        crate::deadline::SOURCE_FORMS
+                    ));
+                }
+            }
             if !said.values.is_empty() {
                 raw[crate::feed::model::META] = serde_json::Value::Object(said.values);
             }
@@ -572,6 +595,93 @@ mod tests {
             notes,
             vec!["rhei:work.handover: dropped 'owners' — the value is not a scalar".to_string()],
             "the read reported something other than the one key an author lost"
+        );
+    }
+
+    /// A task states its deadlines in its own block (§FS-006-project-interface.7):
+    /// the value is carried where every source states one, as the store wrote
+    /// it, and stays in `meta` too. One that is not a time is carried as
+    /// written, so the timing reading lists it, puts no deadline in force, and
+    /// the store's answer says so, naming the task, the key and the text
+    /// (§FS-022-deadlines.2.1, §FS-022-deadlines.6.4).
+    #[test]
+    fn a_task_states_its_deadlines_in_its_own_block() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plan_dir(
+            tmp.path(),
+            "panta",
+            "# Rhei: work\n\n\
+             ---\n\
+             metadata:\n\
+             \x20 tasks:\n\
+             \x20   1:\n\
+             \x20     hard_deadline: 2026-12-10\n\
+             \x20     soft_deadline: 2026-12-08T17:00:00+01:00\n\
+             \x20   2:\n\
+             \x20     hard_deadline: next tuesday\n\
+             \x20     soft_deadline: 20261208\n\
+             \x20     context: acme-labs\n\
+             ---\n\n\
+             ## Tasks\n\n\
+             ### Task 1: Ship the release notes\n**State:** pending\n\n\
+             ### Task 2: Pin the toolchain\n**State:** pending\n",
+        );
+        let (items, notes) = read_reporting(
+            &Store {
+                kind: Kind::Plans,
+                path: dir,
+            },
+            "widget",
+        )
+        .expect("the store answered");
+        let raw = |id: &str| {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| panic!("no {id} in {items:#?}"))
+                .raw
+                .clone()
+        };
+
+        let stated = raw("rhei:work.1");
+        assert_eq!(stated["hard_deadline"], serde_json::json!("2026-12-10"));
+        assert_eq!(
+            stated["soft_deadline"],
+            serde_json::json!("2026-12-08T17:00:00+01:00")
+        );
+        assert_eq!(
+            stated["meta"],
+            serde_json::json!({
+                "hard_deadline": "2026-12-10",
+                "soft_deadline": "2026-12-08T17:00:00+01:00"
+            }),
+            "a selector keying off the block lost its key"
+        );
+
+        let unreadable = raw("rhei:work.2");
+        assert_eq!(unreadable["hard_deadline"], "next tuesday");
+        assert_eq!(unreadable["soft_deadline"], serde_json::json!(20261208));
+        assert_eq!(unreadable["meta"]["hard_deadline"], "next tuesday");
+        let read = crate::deadline::said(&unreadable);
+        assert_eq!((read.soft, read.hard), (None, None), "neither is in force");
+        assert_eq!(
+            read.unreadable,
+            vec![
+                (crate::deadline::Which::Soft, "20261208".to_string()),
+                (crate::deadline::Which::Hard, "next tuesday".to_string()),
+            ],
+            "both are listed"
+        );
+        assert_eq!(
+            notes,
+            vec![
+                "rhei:work.2: soft_deadline '20261208' is not a time ephor reads: write an \
+                 instant with its offset (2026-12-10T17:00:00Z) or a date (2026-12-10)"
+                    .to_string(),
+                "rhei:work.2: hard_deadline 'next tuesday' is not a time ephor reads: write an \
+                 instant with its offset (2026-12-10T17:00:00Z) or a date (2026-12-10)"
+                    .to_string(),
+            ]
         );
     }
 

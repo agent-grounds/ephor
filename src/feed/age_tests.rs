@@ -38,6 +38,7 @@ fn feed(fetched: Option<i64>, slots: Vec<(&str, ProviderSlot)>) -> ProjectFeed {
             .into_iter()
             .map(|(name, slot)| (name.to_string(), slot))
             .collect::<BTreeMap<_, _>>(),
+        ..ProjectFeed::default()
     }
 }
 

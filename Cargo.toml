@@ -449,6 +449,30 @@ path = "tests/e2e/cases/E2E-088-the-screen-says-what-it-reads.rs"
 name = "e2e_089_a_paused_run_says_what_it_waits_on"
 path = "tests/e2e/cases/E2E-089-a-paused-run-says-what-it-waits-on.rs"
 
+[[test]]
+name = "e2e_090_what_is_due_in_time_order"
+path = "tests/e2e/cases/E2E-090-what-is-due-in-time-order.rs"
+
+[[test]]
+name = "e2e_091_a_source_states_a_deadline"
+path = "tests/e2e/cases/E2E-091-a-source-states-a-deadline.rs"
+
+[[test]]
+name = "e2e_092_the_readers_deadline_stands"
+path = "tests/e2e/cases/E2E-092-the-readers-deadline-stands.rs"
+
+[[test]]
+name = "e2e_093_a_recipe_asks_about_the_deadline"
+path = "tests/e2e/cases/E2E-093-a-recipe-asks-about-the-deadline.rs"
+
+[[test]]
+name = "e2e_094_a_crossing_brings_a_matter_back"
+path = "tests/e2e/cases/E2E-094-a-crossing-brings-a-matter-back.rs"
+
+[[test]]
+name = "e2e_095_the_timing_page"
+path = "tests/e2e/cases/E2E-095-the-timing-page.rs"
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

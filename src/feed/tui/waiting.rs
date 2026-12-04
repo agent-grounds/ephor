@@ -20,7 +20,7 @@ use ratatui::widgets::Paragraph;
 use crate::api::views;
 use crate::feed::model::Item;
 
-use super::Action;
+use super::{Action, Matters};
 
 /// What `Enter` on a gate says where no matter on the feed is about its plan
 /// (§FS-019-waiting.4).
@@ -30,6 +30,10 @@ pub(crate) const NO_REVIEW: &str =
 /// What a key on a new row says where its matter left the feed since the
 /// reading.
 pub(crate) const LEFT_THE_FEED: &str = "That matter has left the feed";
+
+/// What `D` says on a row no matter on the feed is about
+/// (§FS-022-deadlines.8.2).
+pub(crate) const NO_MATTER: &str = "No matter on the feed is about this row, so it has no deadline";
 
 /// What `Enter` on a running row says where the run left no id beside its lock
 /// (§FS-019-waiting.4).
@@ -47,10 +51,10 @@ enum At {
 
 pub(crate) struct WaitingScreen {
     view: views::Waiting,
-    /// The matters the rows lead to, by feed id, resolved by the shell when
-    /// the reading was taken: what `Enter` opens is the matter itself, as
-    /// the overview opens it.
-    items: BTreeMap<String, Item>,
+    /// The matters the rows lead to, by project and feed id, resolved by the
+    /// shell when the reading was taken: what `Enter` opens is the matter
+    /// itself, as the overview opens it, and each row's is its own project's.
+    items: Matters,
     selected: usize,
     scroll: u16,
     viewport: u16,
@@ -66,7 +70,7 @@ pub(crate) struct WaitingScreen {
 pub(crate) const READING: &str = "Reading what waits on you…";
 
 impl WaitingScreen {
-    pub fn new(view: views::Waiting, items: BTreeMap<String, Item>) -> Self {
+    pub fn new(view: views::Waiting, items: Matters) -> Self {
         WaitingScreen {
             view,
             items,
@@ -116,7 +120,7 @@ impl WaitingScreen {
     /// mistaken for a quiet feed (§FS-019-waiting.3).
     pub fn footer(&self) -> String {
         if !self.read {
-            return " O overview  ; operations  $ burn  q quit".to_string();
+            return " T timing  O overview  ; operations  $ burn  q quit".to_string();
         }
         // The setting a repeated confirmation would make automatic leads,
         // and changes nothing (§FS-019-waiting.7.7).
@@ -131,8 +135,9 @@ impl WaitingScreen {
             Some(_) => "   M opens them",
             None => "",
         };
+        // `T` opens what is due from here, said before `O` (§FS-022-deadlines.8).
         format!(
-            "{adopt} {}{monitors}   O overview  e plan  A process all  ; operations  $ burn  r refresh  q quit",
+            "{adopt} {}{monitors}   T timing  O overview  e plan  A process all  ; operations  $ burn  r refresh  q quit",
             self.view.overview_line()
         )
     }
@@ -141,7 +146,7 @@ impl WaitingScreen {
     /// rebuild fires from the tick and from every refresh landing, and a row
     /// appearing above the cursor would otherwise change what the next
     /// `Enter` acts on (§FS-005-dispatch.15.1).
-    pub fn replace(&mut self, view: views::Waiting, items: BTreeMap<String, Item>) {
+    pub fn replace(&mut self, view: views::Waiting, items: Matters) {
         let was = self.rows().get(self.selected).map(|at| self.key(*at));
         self.view = view;
         self.items = items;
@@ -177,7 +182,7 @@ impl WaitingScreen {
                 .new
                 .iter()
                 .skip(index + 1)
-                .find_map(|row| self.items.get(&row.id))
+                .find_map(|row| self.matter(&row.project, &row.id))
                 .map(|item| Box::new(item.clone())),
         }
     }
@@ -253,7 +258,7 @@ impl WaitingScreen {
                 _ => Action::None,
             },
             KeyCode::Char('x') => match self.selected_at() {
-                Some(At::New(index)) => match self.items.get(&self.view.new[index].id) {
+                Some(At::New(index)) => match self.new_matter(index) {
                     Some(item) => Action::DismissMatter(item.clone()),
                     None => Action::SetMessage(LEFT_THE_FEED.to_string()),
                 },
@@ -264,15 +269,46 @@ impl WaitingScreen {
                 false => Action::PreviewProcessAll,
             },
             KeyCode::Char('e') => self.plan(),
+            KeyCode::Char('D') => self.deadline(),
             KeyCode::Char('r') => Action::Refresh,
             _ => Action::None,
+        }
+    }
+
+    /// `D`: the deadline of the matter the row is about, on every row that
+    /// is about one (§FS-022-deadlines.8.2).
+    fn deadline(&self) -> Action {
+        // The row's own project with its id: another project may report the
+        // same id, and `D` is about this row's matter.
+        let about = match self.selected_at() {
+            Some(At::OnYou(index)) => {
+                let row = &self.view.on_you[index];
+                row.item
+                    .as_ref()
+                    .or(row.review.as_ref())
+                    .map(|id| (&row.project, id))
+            }
+            Some(At::New(index)) => {
+                let row = &self.view.new[index];
+                Some((&row.project, &row.id))
+            }
+            Some(At::Running(index)) => {
+                let row = &self.view.running[index];
+                row.item.as_ref().map(|id| (&row.project, id))
+            }
+            None => return Action::None,
+        };
+        match about.and_then(|(project, id)| self.matter(project, id)) {
+            Some(item) => Action::AskDeadline(item.clone()),
+            None if about.is_some() => Action::SetMessage(LEFT_THE_FEED.to_string()),
+            None => Action::SetMessage(NO_MATTER.to_string()),
         }
     }
 
     /// `Enter` or `a` on a new row: its processing screen, with `a`'s list
     /// open where `choosing` (§FS-019-waiting.7.2, §FS-019-waiting.7.3).
     fn process(&self, index: usize, choosing: bool) -> Action {
-        match self.items.get(&self.view.new[index].id) {
+        match self.new_matter(index) {
             Some(item) => Action::ProcessMatter {
                 item: item.clone(),
                 entry: None,
@@ -294,14 +330,22 @@ impl WaitingScreen {
                     // The gate's own form where the runtime prepares one, and
                     // its review where it does not: the shell asks which
                     // (§FS-019-waiting.4, §FS-005-dispatch.9.3).
-                    "gate" => match row.review.as_ref().and_then(|id| self.items.get(id)) {
+                    "gate" => match row
+                        .review
+                        .as_ref()
+                        .and_then(|id| self.matter(&row.project, id))
+                    {
                         Some(item) => Action::OpenGateBrief {
                             item: item.clone(),
                             ticket: row.ticket.clone(),
                         },
                         None => Action::SetMessage(NO_REVIEW.to_string()),
                     },
-                    _ => match row.item.as_ref().and_then(|id| self.items.get(id)) {
+                    _ => match row
+                        .item
+                        .as_ref()
+                        .and_then(|id| self.matter(&row.project, id))
+                    {
                         Some(item) => Action::OpenThread {
                             item: item.clone(),
                             or_url: true,
@@ -310,7 +354,7 @@ impl WaitingScreen {
                     },
                 }
             }
-            Some(At::New(index)) => match self.items.get(&self.view.new[index].id) {
+            Some(At::New(index)) => match self.new_matter(index) {
                 Some(item) => Action::OpenThread {
                     item: item.clone(),
                     or_url: true,
@@ -329,6 +373,17 @@ impl WaitingScreen {
             }
             None => Action::None,
         }
+    }
+
+    /// The matter `project` reports under `id`, as the rows' reading found it.
+    fn matter(&self, project: &str, id: &str) -> Option<&Item> {
+        self.items.get(&(project.to_string(), id.to_string()))
+    }
+
+    /// The matter a new row is about.
+    fn new_matter(&self, index: usize) -> Option<&Item> {
+        let row = &self.view.new[index];
+        self.matter(&row.project, &row.id)
     }
 
     /// `e`: the plan behind a gate, poll or running row (§FS-019-waiting.4).
@@ -429,6 +484,7 @@ impl WaitingScreen {
                     Span::styled(format!("   {}", row.ticket), dim),
                 ],
                 2,
+                TITLE_AT_LEAST,
                 self.width,
             ));
             let about = match (&row.matter, &row.item) {
@@ -475,6 +531,7 @@ impl WaitingScreen {
                     ),
                 ],
                 5,
+                TITLE_AT_LEAST,
                 self.width,
             ));
         }
@@ -560,6 +617,7 @@ impl WaitingScreen {
                     Span::styled(format!("   {holding}"), dim),
                 ],
                 4,
+                TITLE_AT_LEAST,
                 self.width,
             ));
         }
@@ -624,10 +682,15 @@ impl WaitingScreen {
 const TITLE_AT_LEAST: usize = 24;
 
 /// One row whose title, the span at `title`, is cut to the room the others
-/// leave it in `width` columns, so the facts after it stay on screen and the
-/// edge cuts the title instead (§FS-019-waiting.1.2). A width of 0 cuts
-/// nothing.
-fn fitted(mut spans: Vec<Span<'static>>, title: usize, width: u16) -> Line<'static> {
+/// leave it in `width` columns, never below `at_least`, so the facts after it
+/// stay on screen and the edge cuts the title instead
+/// (§FS-019-waiting.1.2). A width of 0 cuts nothing.
+pub(super) fn fitted(
+    mut spans: Vec<Span<'static>>,
+    title: usize,
+    at_least: usize,
+    width: u16,
+) -> Line<'static> {
     use unicode_width::UnicodeWidthChar;
     if width > 0 {
         let others: usize = spans
@@ -636,7 +699,7 @@ fn fitted(mut spans: Vec<Span<'static>>, title: usize, width: u16) -> Line<'stat
             .filter(|(at, _)| *at != title)
             .map(|(_, span)| span.width())
             .sum();
-        let room = (width as usize).saturating_sub(others).max(TITLE_AT_LEAST);
+        let room = (width as usize).saturating_sub(others).max(at_least);
         if spans[title].width() > room {
             let mut cut = String::new();
             let mut used = 0;

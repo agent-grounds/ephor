@@ -43,17 +43,23 @@ impl Session {
     pub fn waiting_over(&mut self, groups: &[RootPlans]) -> views::Waiting {
         let board = self.board_over(groups);
         let now = Utc::now();
+        let clock = self.clock(now);
         let items = self.items();
         let overview = views::Overview {
             matters: items.len(),
+            // A deadline crossing the reader has not put away is a change too
+            // (§FS-003-feed-categories.2).
             unread: items
                 .iter()
-                .filter(|item| cache::is_unread(&self.seen, item))
+                .filter(|item| cache::is_unread_at(&self.seen, item, clock))
                 .count(),
             // The newest fetch any feed in the reading records
             // (§FS-019-waiting.3).
             refreshed_at: self.feeds.iter().filter_map(|feed| feed.fetched_at).max(),
             monitors: self.monitor_counts(now),
+            // Counted whether or not the crossing was put away
+            // (§FS-022-deadlines.4.3).
+            deadlines: self.due(now),
         };
         // Processed: a rhei is assigned, or a person said none is needed and
         // the matter has not moved since (§FS-019-waiting.7).
@@ -108,7 +114,7 @@ impl Session {
             .flat_map(|feed| feed.items())
             .filter(|item| self.shows(item, now))
             .map(|item| {
-                let unread = cache::is_unread(&self.seen, &item);
+                let unread = cache::is_unread_at(&self.seen, &item, clock);
                 (item, unread)
             })
             .collect();
@@ -225,8 +231,9 @@ impl views::Waiting {
         (self.running.len() - paused, paused)
     }
 
-    /// `overview: 143 matters · 12 changed since you looked`, then the
-    /// statuses where a watched project has any, `   monitors: 1 down · 2
+    /// `overview: 143 matters · 12 changed since you looked`, then how many
+    /// are due where any is, `   deadlines: 2 due` (§FS-019-waiting.3), then
+    /// the statuses where a watched project has any, `   monitors: 1 down · 2
     /// unknown` (§FS-021-monitors.20.1).
     pub fn overview_line(&self) -> String {
         let noun = if self.overview.matters == 1 {
@@ -238,6 +245,9 @@ impl views::Waiting {
             "overview: {} {noun} · {} changed since you looked",
             self.overview.matters, self.overview.unread
         );
+        if let Some(due) = self.overview.deadlines.filter(|due| due.total() > 0) {
+            line = format!("{line}   {}", due.say());
+        }
         if let Some(monitors) = &self.overview.monitors {
             line = format!("{line}   {}", monitors.say());
         }

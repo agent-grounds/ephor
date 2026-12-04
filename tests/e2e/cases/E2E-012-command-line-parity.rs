@@ -533,6 +533,9 @@ const SWEEP: &[(&str, &[&str])] = &[
     // (§FS-021-monitors.18.2).
     ("monitors", &["monitors", "--json"]),
     ("monitors", &["monitors", "--window", "30d", "--json"]),
+    // This world's matters state no deadline, so the reading is its empty
+    // state; E2E-090 reads one with every group in it (§FS-022-deadlines.6).
+    ("timing", &["timing", "--json"]),
     (
         "burn",
         &["burn", "--window", "7d", "--by", "model", "--json"],

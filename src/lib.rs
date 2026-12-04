@@ -19,6 +19,7 @@ pub mod checkout;
 pub mod clean;
 pub mod cli;
 pub mod commands;
+pub mod deadline;
 pub mod doctor;
 pub mod error;
 pub mod feed;

@@ -2290,7 +2290,9 @@ impl Dispatcher {
             root: &placement.root,
             organization: placement.organization.as_ref(),
         };
-        let values = subject.placeholders();
+        // The brief's vocabulary, the deadlines in force among it; a path is
+        // rendered from the placeholders alone (§FS-005-dispatch.8.2).
+        let values = subject.prose();
         // Laying the plan uses the placement checkout, except where this
         // entry's branch template mints a workspace. The read-resolution
         // checkout above may be the project's main branch; main is not the

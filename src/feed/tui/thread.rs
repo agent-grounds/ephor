@@ -153,6 +153,9 @@ pub(crate) struct ThreadScreen {
     /// Flat message index -> its card's line range (excludes the blank
     /// separator line after the card).
     ranges: Vec<Range<usize>>,
+    /// The Timing page the matter was opened from, which leaving the matter
+    /// comes back to with its cursor where it was (§FS-022-deadlines.8.1).
+    pub(super) timing: Option<Box<super::timing::TimingScreen>>,
 }
 
 impl ThreadScreen {
@@ -204,6 +207,7 @@ impl ThreadScreen {
             viewport: 0,
             lines: Vec::new(),
             ranges: Vec::new(),
+            timing: None,
         })
     }
 

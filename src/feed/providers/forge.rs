@@ -346,6 +346,7 @@ impl ForgeProvider {
             samples: None,
             declared: Some(declared),
             answers,
+            notes: Vec::new(),
         }
     }
 
