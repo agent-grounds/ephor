@@ -198,7 +198,6 @@ const CAUSE: &str = "transition limit reached for Task plan.3: 12 of 12 edges sp
 /// its own, so it does not lead the refusal it was printed ahead of: the line
 /// read back is the cause and nothing of the warning (agent-grounds/ephor#284).
 #[test]
-#[ignore = "red until #284: a wrapped warning's indented continuation leads the cause; implement removes this"]
 fn a_wrapped_warning_takes_its_continuation_with_it() {
     assert_eq!(said(&format!("{WRAPPED_WARNING}{FRAMED_REFUSAL}")), CAUSE);
 }
@@ -207,7 +206,6 @@ fn a_wrapped_warning_takes_its_continuation_with_it() {
 /// what to do next as much as its first line does, so none of it is read as
 /// what was refused.
 #[test]
-#[ignore = "red until #284: a wrapped help line's indented continuation is read as refusal; implement removes this"]
 fn a_wrapped_help_line_takes_its_continuation_with_it() {
     let printed = concat!(
         "  × Task plan.4 cannot leave state review: expected 'vetting'\n",
@@ -223,7 +221,6 @@ fn a_wrapped_help_line_takes_its_continuation_with_it() {
 /// A continuation runs on over every line indented under the words of the line
 /// it continues, however many the runner wrapped it onto.
 #[test]
-#[ignore = "red until #284: the lines a warning is wrapped onto are read as refusal; implement removes this"]
 fn a_continuation_runs_on_over_every_line_wrapped_under_it() {
     let printed = concat!(
         "warning: travel for claude-code:opus now counts against 'plan.3'; it was\n",
@@ -238,7 +235,6 @@ fn a_continuation_runs_on_over_every_line_wrapped_under_it() {
 /// read back, its continuation after its first line, because then it is all
 /// the runner said.
 #[test]
-#[ignore = "red until #284: a wrapped warning alone is read back as its continuation only; implement removes this"]
 fn a_runner_that_printed_only_a_wrapped_warning_has_it_read_back_whole() {
     assert_eq!(
         said(WRAPPED_WARNING),
