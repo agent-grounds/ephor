@@ -2762,9 +2762,21 @@ said: it is read after the rest, or not at all while anything else remains. A
 runner that printed nothing but warnings has those warnings read back, because
 then they are all it said.
 
+**A wrapped `help:` or `warning:` line takes its continuation with it.** A
+runner that wraps a long `help:` or `warning:` line carries the rest of it on
+the lines directly below, indented to the column where the line's own words
+begin, past its prefix. Those lines are the rest of that line, not lines of
+their own: they are dropped with a `help:` line, and read with their warning,
+after everything else or not at all. A line continues the one above it — the
+prefixed line, or a line already continuing it — when it is indented at least
+to that column and the first thing on it is not part of a frame. The first line
+that is blank, indented less, or framed ends the continuation, and is read as
+any other line is.
+
 **The rule knows no runner.** It reads the shape of what was printed: the
-frame, the blank lines, and the `help:` and `warning:` prefixes that a whole
-family of command-line tools shares. It never reads a runner's own words. No
+frame, the blank lines, the indentation a wrapped line is carried on under, and
+the `help:` and `warning:` prefixes that a whole family of command-line tools
+shares. It never reads a runner's own words. No
 runtime's banner, heading or phrase is matched to skip the frame or to find
 the cause, outside that runtime's adapter or inside it ([§REQ-001-boundary.5](../requirements/REQ-001-boundary.md#5-no-product-literal-outside-its-adapter)).
 A refusal that printed nothing at all is still told by its exit, in the
