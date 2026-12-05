@@ -19,8 +19,9 @@ the runner's transition command — the plan, the ticket, the state it is
 expected to be in, the abandonment state, and the reader's reason as the
 ticket's result — and runs it captured, from the work root, with a short
 timeout ([§AR-002-summons](../../architecture/AR-002-summons.md#ar-002-summons-one-executor-runs-everything-ephor-asks-of-the-world)). What the runner answers is what the reader is
-told: the ticket cancelled, or the runner's own refusal, its first lines
-lifted from the captured output because that is where the runner puts them.
+told: the ticket cancelled, or the runner's own refusal, read back from the
+captured output whole enough to carry its cause wherever the runner put it
+([§FS-005-dispatch.19.1](../../functional-spec/FS-005-dispatch.md#191-a-runners-refusal-is-read-back-whole-enough-to-carry-its-cause)).
 The name of the abandonment state is the plan language's, spelled once in
 the runtime module beside the plan flag and the agent flags, and above the
 module a surface asks only whether the machine in force declares one.

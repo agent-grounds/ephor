@@ -479,8 +479,9 @@ pub fn entry_beside(workflow: &Workflow) -> Option<String> {
 /// relative to where it is asked.
 ///
 /// `Ok` is the plan written; `Err` is the binding's own refusal in its own
-/// first words, the way a cancel reports one
-/// (§DA-005-cancel-is-the-runtimes-move). Nothing is kept behind a refusal:
+/// words, read back whole enough to carry its cause (§FS-005-dispatch.19.1),
+/// the way a cancel reports one (§DA-005-cancel-is-the-runtimes-move).
+/// Nothing is kept behind a refusal:
 /// half a workspace is something the operations board would report on
 /// (§FS-005-dispatch.15).
 pub fn lay(
