@@ -277,7 +277,11 @@ is. The freshening above reads the same age `status` reads, so a refresh
 narrowed to a source's `issues` ([§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)) makes nothing about
 pull requests current: an unheld sweep still finds the project past its TTL and
 refetches it whole before it reads. A held sweep freshens nothing, as before,
-and refuses only on a history that is stale, failed or never answered. For the
+and refuses only on a history that is stale, failed or never answered. A
+branch history ([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)) is not one of these histories: it
+can neither pass nor fail this check, so a refresh of one branch's pull
+requests is never taken as a current reading, though the rows the sweep reads
+are the rows the feed shows. For the
 same reason an open pull request whose draft
 state is unknown protects the branch: only a pull request *known* to be out of
 draft passes it over, and a draft one does not protect, because a draft is not

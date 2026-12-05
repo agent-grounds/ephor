@@ -35,6 +35,12 @@ pub struct History {
     /// When it last answered completely; its reports are from then.
     #[serde(default)]
     pub answered_at: Option<DateTime<Utc>>,
+    /// When the run that gave its last complete answer began asking: what
+    /// "newer" compares between a branch history and the declared
+    /// `pull-requests` history (§FS-001-forge-interface.6.1.1). None on a
+    /// history written before it was kept, which is read as `asked_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// It failed at its last asking and what it holds is last-good.
@@ -378,6 +384,58 @@ pub fn commit_one(
         history.retained_only = !declared.contains(&Some(capability));
     }
     assemble(pairs)
+}
+
+/// One head's pull requests, kept as a history of its own beside the source's
+/// declared histories and never among them (§FS-001-forge-interface.6.1.1).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HeadHistory {
+    /// The head branch whose pull requests were asked.
+    pub head: String,
+    /// Its completeness and times; `capability` is `pull-requests`.
+    #[serde(default)]
+    pub history: History,
+    /// What its last complete answer reported, block by block as
+    /// `history.blocks` counts them.
+    #[serde(default)]
+    pub matters: Vec<Matter>,
+}
+
+/// Commit one head's pull requests, asked by a refresh narrowed to one branch
+/// (§FS-001-forge-interface.6.1.1, §FS-011-command-line.9.2.1). `began` is
+/// when the run began asking and `now` when it stamps.
+///
+/// A stub until #276 is implemented: the signature the specification's tests
+/// are written against, with no behaviour behind it.
+pub fn commit_head(
+    previous: Option<&ProviderSlot>,
+    head: &str,
+    began: DateTime<Utc>,
+    now: DateTime<Utc>,
+    answer: Result<Parts, Failure>,
+) -> ProviderSlot {
+    let _ = (previous, head, began, now, answer);
+    unimplemented!("#276: commit a branch history (§FS-001-forge-interface.6.1.1)")
+}
+
+/// The reports of a slot as the merge reads them: the declared histories'
+/// reports, with those a winning branch history covers decided by it
+/// (§FS-001-forge-interface.6.1.1).
+///
+/// A stub until #276 is implemented, like [`commit_head`].
+pub fn shown(slot: &ProviderSlot) -> Vec<Matter> {
+    let _ = slot;
+    unimplemented!("#276: which answer is shown (§FS-001-forge-interface.6.1.1)")
+}
+
+/// The reports a winning branch history hides that the declared histories
+/// still report, which pruning read marks counts as live
+/// (§FS-001-forge-interface.6.1.1).
+///
+/// A stub until #276 is implemented, like [`commit_head`].
+pub fn hidden(slot: &ProviderSlot) -> Vec<Matter> {
+    let _ = slot;
+    unimplemented!("#276: what a branch history hides (§FS-001-forge-interface.6.1.1)")
 }
 
 #[cfg(test)]

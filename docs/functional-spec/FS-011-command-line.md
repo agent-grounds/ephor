@@ -213,6 +213,8 @@ fails the build like any other untruth.
 ([§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)): each project it reports carries `answers`, one
 entry per history the run asked, with its `source`, its `capability` (the fetch
 subcommand, or null for a source whose answer is one history) and `ok`. A
+run narrowed to one branch ([§FS-011-command-line.9.2.1](FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)) adds `head` to each
+entry, the branch whose pull requests it asked; no other run prints `head`. A
 history not listed was not asked and was kept as it was. The top-level `skipped`
 field is an array of project ids selected by the run but skipped because neither
 their own configuration nor the site binds the named source. Both `answers` and
@@ -544,7 +546,78 @@ prints.
 
 **The screen.** On the feed screen, `R` opens a picker for a source, then its
 whole answer or one capability, using the CLI's resolution and refusals for the
-same request. Plain `r` is unchanged, as is `R` on the work and burn screens.
+same request. On a row placed on a branch, the picker also offers that branch's
+pull requests, their threads and gate ([§FS-011-command-line.9.2.1](FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)). Plain `r`
+is unchanged, as is `R` on the work and burn screens.
+
+#### 9.2.1 A refresh narrowed to one branch's pull requests
+
+`ephor refresh <project> --branch <b>` asks for the pull requests whose head is
+`<b>`, with their threads and gate, and nothing else. A status line that shows
+the pull request of the branch it is on, refreshed every few minutes, then
+costs one branch's question rather than the reader's whole workload
+([§FS-001-forge-interface.8](FS-001-forge-interface.md#8-a-refresh-is-asked-in-the-cheapest-form-the-forge-offers), [§GOAL-002-glance](../goals.md#goal-002-glance-one-glance-answers-what-needs-me-now)). It asks out-of-process forges
+that declared **Pull requests by head** ([§FS-001-forge-interface.1](FS-001-forge-interface.md#1-capabilities)), handing
+each declaring block `head` on one `pull-requests` call
+([§FS-001-forge-interface.2](FS-001-forge-interface.md#2-two-transports-one-interface)), and commits each answer to that source's branch
+history for `<b>` ([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)).
+
+It needs exactly one selected project, and composes with `--source`, which
+chooses the forge asked and resolves as in [§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability). Without
+`--source`, every out-of-process forge the project binds itself and whose every
+block answering `pull-requests` declared `pull_requests_by_head` is asked; each
+other forge the project binds is named in a `note:` and not asked. What is
+asked is each such block's `capabilities` probe and its one `pull-requests`
+call carrying `head`, and nothing else: no other capability, no other source,
+no site source, no task store, no monitor and no headroom probe. An issue keyed
+to the branch's ticket is not refreshed by it, and attribution still places
+every pull request in the answer by its own evidence
+([§FS-008-attribution.2.1](FS-008-attribution.md#21-a-matters-branch-is-one-it-names-never-one-its-conversation-quotes)).
+
+**Refusals.** Each exits **2** before any data call, with its reason on the
+error stream and under `--json` as an outcome with `ok` false
+([§FS-011-command-line.7](FS-011-command-line.md#7---json-is-the-same-answer-not-a-second-one)), the way the refusals of [§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability) do,
+whose sixth (a `--source` nothing in scope binds) applies here too:
+
+1. The run selects anything but exactly one project.
+2. `--only` or `--monitors-now` beside `--branch`: `--branch` already names the
+   one capability it asks, and a narrowed run reads no monitor.
+3. `--source` resolves to the site's binding.
+4. `--source` names a native provider or a task store.
+5. `--source` names a forge with a block that answers `pull-requests` without
+   declaring `pull_requests_by_head`, a forge none of whose blocks declares it
+   included: otherwise one block's answer would pass for the source's. Knowing
+   that takes the `capabilities` probe, which is not a data call; a probe that
+   fails is a fetch failure (exit 3 or 4), not a refusal.
+6. No `--source`, and no forge the project binds itself declares the
+   capability.
+
+A forge that has not declared the capability is refused with a reason and is
+never asked for everything in its place.
+
+**Exit codes** count the contributions the run asked, as a narrowed run's do:
+0 when every block answered, 3 when every one failed, 4 when some did.
+
+**What it says.** The help, the output, `refresh --json` and the screen call
+what was asked "this branch's pull requests, their threads and gate" — never
+"the branch's stream" or "the branch", since nothing else keyed to the branch
+is asked. A run prints, per source asked,
+``graal: asked gdev for fix/foo's pull requests, their threads and gate: 1 pull request``.
+Under `--json` each `answers` entry carries `head` ([§FS-011-command-line.7](FS-011-command-line.md#7---json-is-the-same-answer-not-a-second-one)).
+
+**What it leaves as it was.** Every declared history keeps its reports and its
+times, so the project, and every other branch's pull requests, read exactly as
+old as they are ([§FS-011-command-line.12](FS-011-command-line.md#12-a-feed-read-from-a-cache-past-its-ttl-says-so)), and an unheld rebase sweep still
+refetches the project before it reads ([§FS-004-quick-actions.6.1](FS-004-quick-actions.md#61-the-same-replay-over-every-checkout-nobody-is-holding)).
+
+**The screen.** On the feed screen, `R` on a row placed on a branch offers
+"`<b>`'s pull requests, their threads and gate" for each out-of-process forge
+the project binds, and the request it makes goes through this resolution and
+these refusals. The cache records only a source's fetch capabilities, so the
+entry is offered without knowing whether the source declared
+`pull_requests_by_head`, and a source that did not is refused when the entry
+is chosen, with the refusal's reason shown, as the picker already does for a
+source with no recorded declaration ([§REQ-002-parity.2](../requirements/REQ-002-parity.md#2-parity-runs-both-ways)).
 
 ### 9.3 An empty managed branch selection is said
 
@@ -828,6 +901,9 @@ narrowed by [§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narr
 other, so after `ephor refresh graal --source gdev --only issues` the project
 still reads as old as its pull-request history, and `feed` still prints this
 line for it.
+A branch history ([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)) is not a declared history,
+so `ephor refresh graal --branch fix/foo` makes neither the project nor any
+other branch read fresh, and this line still prints after it.
 
 Every cached row is still printed, standard output does not change — the prose
 rows, and the `feed --json` document a program parses

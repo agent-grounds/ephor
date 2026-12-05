@@ -208,6 +208,15 @@ ephor degrades to what is answered rather than failing.
   that run. Whether the branch then needs the reader is policy's
   ([§FS-001-forge-interface.3](FS-001-forge-interface.md#3-policy-lives-above-the-interface-never-in-an-implementation)), and what the question costs is bounded
   by [§FS-001-forge-interface.8.4](FS-001-forge-interface.md#84-a-watched-branch-is-one-listing-and-a-red-one-a-listing-more).
+- **Pull requests by head** — the part of what **Pull requests by role**
+  reports whose head branch is one the request names: the same pull requests
+  for the same reasons, with the same embedded threads, gate and review, and
+  the same rule that a list cut short is a failure. It is declared on its own,
+  as `pull_requests_by_head`, beside `pull_requests`, because it is what lets a
+  refresh ask about one branch for the cost of that branch rather than of the
+  reader's whole workload ([§FS-001-forge-interface.8](FS-001-forge-interface.md#8-a-refresh-is-asked-in-the-cheapest-form-the-forge-offers),
+  [§FS-011-command-line.9.2.1](FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)). An implementation that cannot filter by head
+  does not declare it, and is then never asked by head.
 - **Issues by role** — the ones the user opened, and the ones they are engaged
   in without having opened them. Each is a ticket by key, with title, url,
   state as the forge spells it, last-updated time, and its comments in the same
@@ -346,6 +355,19 @@ carries `branch`, and the red runs the entry reported as `runs`, where it would
 otherwise carry `number`. An implementation that declares nothing new is asked
 exactly what it was asked before
 ([§REQ-001-boundary.1](../requirements/REQ-001-boundary.md#1-the-anatomy)).
+
+**Pull requests by head** is the `pull-requests` subcommand with one more
+request field, `head`, a string naming a head branch. It gets a name of its own
+because `branch` already means a watched branch in `failures` and `restart`.
+ephor sends `head` only on `pull-requests`, and only to a block whose
+`capabilities` declared `pull_requests_by_head`; a block that did not is never
+handed it, and a request without `head` asks what it always asked. In an answer
+asked by head, every pull request must name its `branch`, and that branch must
+be `head`: a pull request with no `branch`, or on any other head, fails the
+whole answer as a malformed field does, and nothing from it is stored. That is
+what keeps a forge that ignores the field from passing its whole listing off as
+one branch's ([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)).
+`assets/ephor-forge.schema.json` publishes the capability and the field.
 
 For the executable transport, a source's `command`, when supplied, is one
 literal executable name or path. It is neither a shell command nor an argv
@@ -550,6 +572,11 @@ included, and a failed or partial one keeps its last-good answer and marks it.
 A history the run did not ask is not touched — its reports, its times, its
 error and its stale mark stay as they were.
 
+A refresh narrowed to one branch asks one head's pull requests, and that answer
+is kept as a history of its own beside the declared ones
+([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)): the completeness rule is applied at one more
+grain, not relaxed.
+
 Refresh outcome accounting counts contributions, not just provider names:
 at least one answer and at least one failure is partial failure (exit 4),
 including an empty answer; every attempted contribution failing is total
@@ -559,6 +586,83 @@ including when the complete answer is empty. Provider names, configuration
 acceptance, binding and move resolution, and the forge protocol stay the same;
 the cache's shape changes and an older cache is rebuilt
 ([the cache model](../architecture/AR-006-matters.md#4-the-cache-is-a-cache)).
+
+#### 6.1.1 One head's pull requests are a history of their own
+
+A refresh narrowed to one branch ([§FS-011-command-line.9.2.1](FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)) asks a forge for
+the pull requests whose head is that branch (**Pull requests by head**,
+[§FS-001-forge-interface.1](FS-001-forge-interface.md#1-capabilities)). Its answer is a **branch history**: one source's
+`pull-requests` answer for one head. It is kept beside the source's declared
+histories and never among them, one per head asked, and it has everything a
+history has: its own completeness, its own `asked_at` and `answered_at`, its own
+error and stale mark, and its own reports.
+
+**What a branch refresh commits.** A complete answer replaces the branch
+history, an empty one included; a failed or partial one keeps its last-good
+answer and marks it stale and failed; either way it is stamped asked. It never
+stamps, replaces or completes the source's declared `pull-requests` history,
+and it touches no other history and no other head.
+
+**When an answer was asked.** Besides its two times, a history keeps when the
+run that gave its last complete answer **began asking**. That is the time
+"newer" compares below, for the branch history and the declared
+`pull-requests` history alike, because a refresh stamps its times only once its
+whole fetch is over: a ten-minute refresh that read a branch at its start is
+older than a branch refresh made in its middle, though it finished later. A
+history written before this was kept is taken to have begun when it was asked.
+
+**Which answer is shown.** The rule decides only the pull requests a branch
+history **covers**: the ones the declared `pull-requests` history recorded on
+its head, judged by the head the forge reported
+([§FS-008-attribution.2.1](FS-008-attribution.md#21-a-matters-branch-is-one-it-names-never-one-its-conversation-quotes)), and the ones the branch answer reports. A branch
+history **wins** when its last complete answer began after the declared
+`pull-requests` history's did; a declared history that never answered counts
+as the earliest, and a tie goes to the declared history. When a branch history
+loses, none of it is shown. Over the winning branch histories:
+
+1. a pull request one of them reports is shown from the newest that reports
+   it, so the outcome does not depend on the order of the heads, even where a
+   pull request's head moved between two of them;
+2. a pull request they cover and none of them reports is gone: the newer
+   complete answer for its head left it out, so a pull request that closed or
+   left the branch is retired;
+3. the declared history's report of a pull request decided by 1 or 2 is
+   hidden, and every pull request no winning branch history covers is shown as
+   the declared history reports it.
+
+A shown branch report takes the declared `pull-requests` history's place among
+its block's reports ([the merge order](../architecture/AR-008-pipeline.md#2-attribute-and-merge)), so the merge order, and each
+matter's key and fingerprint, are what a whole refresh would give it. A row's
+stale mark follows the report shown.
+
+**What a branch history is not.** It is not a declared history, so nothing that
+reads a source's declared histories sees it: not the project's age, the
+staleness line or `status`'s refetch ([§FS-011-command-line.12](FS-011-command-line.md#12-a-feed-read-from-a-cache-past-its-ttl-says-so)), not the slot's
+own `fetched_at` and `ok`, not the reconciliation of declared requirements
+above, and not the rebase sweep's check that its data is current
+([§FS-004-quick-actions.6.1](FS-004-quick-actions.md#61-the-same-replay-over-every-checkout-nobody-is-holding)). A branch refresh makes neither the project nor any
+other branch read fresh, and is never taken as a current reading.
+
+**Where a failed one says so.** The run reports a failed branch history as it
+reports any failed contribution: on its output, in its exit code, and under
+`--json` in its `answers` entry with `ok` false. Afterwards, until the branch
+history answers completely again or is dropped, `feed` and the screen show its
+error on the source's error line, named by its head ("fix/foo's pull requests:
+<error>"), beside any error of the declared histories; it does not make the
+source read failed or old.
+
+**Read marks.** Pruning read marks (`mark-read --all`, [§FS-007-matters.5](FS-007-matters.md#5-an-event-moves-state-and-resurfacing-names-its-reason))
+counts the reports a winning branch history hides as live. A pull request
+hidden because a branch answer covered it is not gone from the declared
+history that still reports it, so only a whole reading deletes its mark.
+
+**How long one is kept.** A complete answer for the source's declared
+`pull-requests` history drops every branch history of that source that began
+before it began, since such a branch history can never win again. Every other
+commit of the source carries its branch histories unchanged: a failed whole
+answer, a refresh narrowed to another capability, and a site binding's write
+alike. The branch histories are an added field of the cache, so no cache is
+rebuilt for them: a cache without one reads as no branch asked.
 
 ## 7. A fetch runs beneath the reading, never in front of it
 

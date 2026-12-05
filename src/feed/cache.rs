@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EphorError, Result};
-use crate::feed::history::History;
+use crate::feed::history::{HeadHistory, History};
 use crate::feed::model::Item;
 use crate::matter::Matter;
 use crate::paths;
@@ -81,6 +81,11 @@ pub struct ProviderSlot {
     /// not roll this back (§FS-001-forge-interface.6.1). Empty for whole sources.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declarations: Vec<Option<Vec<String>>>,
+    /// One head's pull requests per head a refresh narrowed to one branch
+    /// asked, kept beside `histories` so nothing reading the declared
+    /// histories sees them (§FS-001-forge-interface.6.1.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heads: Vec<HeadHistory>,
 }
 
 impl ProviderSlot {
@@ -107,6 +112,7 @@ impl ProviderSlot {
             retained_only: false,
             asked_at: self.fetched_at.or(stamped),
             answered_at: self.fetched_at,
+            began_at: None,
             error: self.error.clone(),
             stale: self.stale,
             unreachable: self.unreachable,
