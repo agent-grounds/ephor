@@ -174,3 +174,121 @@ fn a_cut_falls_on_a_character_boundary() {
         "a refusal past the budget is cut:\n{said}"
     );
 }
+
+/// A warning the shipped runtime prints on its way to refusing, which it wraps
+/// itself: the second line is indented to where the warning's own words begin,
+/// past `warning: `, so it reads as the rest of that line
+/// (agent-grounds/ephor#284). Spelled with `concat!` because a `\` line
+/// continuation would take the indentation the rule reads.
+const WRAPPED_WARNING: &str = concat!(
+    "warning: travel for claude-code:opus now counts against 'plan.3'; it was\n",
+    "         counted against 'plan.1', which this plan no longer has\n",
+);
+
+/// The refusal that followed that warning, framed, and the way out it offered.
+const FRAMED_REFUSAL: &str = concat!(
+    "  × transition limit reached for Task plan.3: 12 of 12 edges spent\n",
+    "  help: raise the transition limit or finish the task by hand\n",
+);
+
+/// The cause in that refusal, as the reader is told it.
+const CAUSE: &str = "transition limit reached for Task plan.3: 12 of 12 edges spent";
+
+/// A warning's indented continuation is the rest of the warning, not a line of
+/// its own, so it does not lead the refusal it was printed ahead of: the line
+/// read back is the cause and nothing of the warning (agent-grounds/ephor#284).
+#[test]
+#[ignore = "red until #284: a wrapped warning's indented continuation leads the cause; implement removes this"]
+fn a_wrapped_warning_takes_its_continuation_with_it() {
+    assert_eq!(said(&format!("{WRAPPED_WARNING}{FRAMED_REFUSAL}")), CAUSE);
+}
+
+/// A `help:` line the runner wrapped is dropped whole: its continuation says
+/// what to do next as much as its first line does, so none of it is read as
+/// what was refused.
+#[test]
+#[ignore = "red until #284: a wrapped help line's indented continuation is read as refusal; implement removes this"]
+fn a_wrapped_help_line_takes_its_continuation_with_it() {
+    let printed = concat!(
+        "  × Task plan.4 cannot leave state review: expected 'vetting'\n",
+        "  help: list the task ids in this plan\n",
+        "        with: rhei list <plan>\n",
+    );
+    assert_eq!(
+        said(printed),
+        "Task plan.4 cannot leave state review: expected 'vetting'"
+    );
+}
+
+/// A continuation runs on over every line indented under the words of the line
+/// it continues, however many the runner wrapped it onto.
+#[test]
+#[ignore = "red until #284: the lines a warning is wrapped onto are read as refusal; implement removes this"]
+fn a_continuation_runs_on_over_every_line_wrapped_under_it() {
+    let printed = concat!(
+        "warning: travel for claude-code:opus now counts against 'plan.3'; it was\n",
+        "         counted against 'plan.1', which this plan no longer has, and\n",
+        "         against 'plan.2' before that\n",
+        "  × transition limit reached for Task plan.3: 12 of 12 edges spent\n",
+    );
+    assert_eq!(said(printed), CAUSE);
+}
+
+/// A runner that printed nothing but a wrapped warning has the whole warning
+/// read back, its continuation after its first line, because then it is all
+/// the runner said.
+#[test]
+#[ignore = "red until #284: a wrapped warning alone is read back as its continuation only; implement removes this"]
+fn a_runner_that_printed_only_a_wrapped_warning_has_it_read_back_whole() {
+    assert_eq!(
+        said(WRAPPED_WARNING),
+        "warning: travel for claude-code:opus now counts against 'plan.3'; it was \
+         counted against 'plan.1', which this plan no longer has"
+    );
+}
+
+/// A framed line ends a warning's continuation however deep it is indented:
+/// the frame says the runner has gone on to something else, here the refusal,
+/// which is read.
+#[test]
+fn a_framed_line_ends_a_warnings_continuation() {
+    for framed in [
+        "  × transition limit reached for Task plan.3: 12 of 12 edges spent\n",
+        "          │ transition limit reached for Task plan.3: 12 of 12 edges spent\n",
+    ] {
+        let printed =
+            format!("warning: travel for claude-code:opus now counts against 'plan.3'\n{framed}");
+        assert_eq!(said(&printed), CAUSE, "a framed line is read:\n{printed}");
+    }
+}
+
+/// An unindented line ends a warning's continuation, and is read.
+#[test]
+fn an_unindented_line_ends_a_warnings_continuation() {
+    let said = said(&format!("{WRAPPED_WARNING}{CAUSE}\n"));
+    assert!(
+        said.ends_with(CAUSE) && !said.starts_with("warning:"),
+        "an unindented line after a warning is what the runner refused:\n{said}"
+    );
+}
+
+/// A blank line ends a continuation: an indented line after it is the
+/// runner's own line, and is read.
+#[test]
+fn a_blank_line_ends_a_continuation() {
+    let printed = format!(
+        "warning: travel for claude-code:opus now counts against 'plan.3'\n\n         {CAUSE}\n"
+    );
+    assert_eq!(said(&printed), CAUSE);
+}
+
+/// A continuation is indented at least to where the words of the line it
+/// continues begin, past the prefix. A line indented less is the runner's own
+/// line, even with no frame, so a refusal indented two columns under a warning
+/// that starts at the margin is read rather than taken into the warning.
+#[test]
+fn a_line_indented_short_of_a_warnings_words_is_read() {
+    let printed =
+        format!("warning: travel for claude-code:opus now counts against 'plan.3'\n  {CAUSE}\n");
+    assert_eq!(said(&printed), CAUSE);
+}
