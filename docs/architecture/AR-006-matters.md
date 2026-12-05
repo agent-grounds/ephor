@@ -117,9 +117,28 @@ compares ([§FS-001-forge-interface.7.1](../functional-spec/FS-001-forge-interfa
 cache file, reloads the latest cache, and replaces only what its run asked, so
 two concurrent refreshes cannot erase each other's answers.
 
+Beside its declared histories, a source's slot holds its **branch histories**
+([§FS-001-forge-interface.6.1.1](../functional-spec/FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)): one per head a refresh asked, each an ordinary
+history with its own reports. Each history, declared or branch, also keeps when
+the run that gave its last complete answer began asking, which is what "newer"
+compares between them. They are kept apart rather than among the declared
+histories so that nothing reading the declared ones — the project's age, the
+slot's `fetched_at` and `ok`, the reconciliation of declarations, the sweep's
+check that its data is current — can see one, by where it is stored rather than
+by each reader remembering a filter. Every commit of a source carries them, and
+only a complete `pull-requests` answer that began after one drops it. Both
+fields are added, not changed, so the model stays 3 and no cache is rebuilt for
+them: a cache without them reads as no branch asked and every history as having
+begun when it was asked.
+
 Absent is not gone. A matter that no history reports is gone only when every
 history that could have reported it was asked and answered completely; a read
 mark is deleted only for a matter that a complete reading no longer reports. A
 history never asked holds back the deletion of every read mark, by the same
 judgement of "never asked" [§FS-011-command-line.12](../functional-spec/FS-011-command-line.md#12-a-feed-read-from-a-cache-past-its-ttl-says-so) makes — from the project's
 bindings, so a bound source with no history in the cache is never asked.
+For one head it is restated, not relaxed: a pull request a winning branch
+history covers and no longer reports is gone from the rows, because the newer
+complete answer for that head left it out, but it is not gone from the
+declared history that still reports it, so its read mark stays until a whole
+reading no longer reports it.

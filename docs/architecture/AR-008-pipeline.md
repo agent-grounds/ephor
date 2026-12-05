@@ -45,6 +45,18 @@ matters: the same-subject merge keeps the first report on a tie and prints the
 fingerprint after it, so a narrowed refresh over the same answers leaves every
 matter with the key and fingerprint a full refresh would have given it.
 
+A source's **branch histories**, one head's pull requests each
+([§FS-001-forge-interface.6.1.1](../functional-spec/FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)), reach the merge through the same one place
+as its declared histories, which decides per source which reports are shown.
+For the pull requests a branch history covers, the answer that began asking
+latest decides which are present and which are gone; it decides nothing about
+any other pull request. A shown branch report takes the `pull-requests` place
+within its block, so the fixed order above is unchanged, and where two winning
+branch histories report one pull request the newest is shown, whatever the
+order of their heads. Everything that reads the merged matters — the rows, the
+stale marks, the sweep and the pruning of read marks — reads through that one
+place, and the pruning counts the reports a branch history hides as live.
+
 Attribution runs here and nowhere else. It is the expensive stage — an
 item's evidence is its whole recorded conversation joined into one string,
 matched against a table — so a surface asking it again is asking a
