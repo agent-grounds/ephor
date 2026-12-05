@@ -675,8 +675,15 @@ impl App {
                     PickerOutcome::Stay => {}
                     PickerOutcome::Close => self.refresh_picker = None,
                     PickerOutcome::Refresh(narrowed) => {
+                        // One branch's pull requests are one project's
+                        // (§FS-011-command-line.9.2.1).
+                        let over = narrowed
+                            .head
+                            .as_ref()
+                            .and(picker.branch_project())
+                            .map(|project| vec![project.to_string()]);
                         self.refresh_picker = None;
-                        self.start_refresh(config, Some(narrowed));
+                        self.start_refresh_over(config, Some(narrowed), over);
                     }
                 }
                 continue;
@@ -2444,11 +2451,22 @@ impl App {
         config: &StatusConfig,
         narrowed: Option<crate::feed::refresh::Narrowed>,
     ) {
+        self.start_refresh_over(config, narrowed, None);
+    }
+
+    /// [`Self::start_refresh`] over the projects given, where a choice names
+    /// its own: one branch's pull requests are asked of its one project.
+    fn start_refresh_over(
+        &mut self,
+        config: &StatusConfig,
+        narrowed: Option<crate::feed::refresh::Narrowed>,
+        over: Option<Vec<String>>,
+    ) {
         if self.refresh.is_some() {
             self.message = "Already refreshing".to_string();
             return;
         }
-        let over = self.navigator.refresh_over(&self.ctx);
+        let over = over.unwrap_or_else(|| self.navigator.refresh_over(&self.ctx));
         match crate::feed::refresh::BackgroundRefresh::start(config, &over, narrowed) {
             Ok(refresh) => {
                 // The header carries the run from here; what it says about the
@@ -2468,8 +2486,16 @@ impl App {
             return;
         }
         let over = self.navigator.refresh_over(&self.ctx);
+        let branch = self.navigator.selected_branch();
         match RefreshPicker::over(config, &self.ctx.feeds, &over) {
-            Some(picker) => self.refresh_picker = Some(picker),
+            Some(picker) => {
+                self.refresh_picker = Some(match branch {
+                    Some((project, head)) if over.contains(&project) => {
+                        picker.on_branch(config, &project, &head)
+                    }
+                    _ => picker,
+                })
+            }
             None => self.message = "No source is bound here to refresh alone".to_string(),
         }
     }

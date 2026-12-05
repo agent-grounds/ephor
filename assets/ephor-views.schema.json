@@ -1366,7 +1366,7 @@
               },
               "answers": {
                 "type": "array",
-                "description": "Present only on a refresh narrowed by `--source` or `--only` (FS-011-command-line.9.2): one entry per history the run asked, in the order kept. A history not listed was not asked and kept its answer and its age (FS-001-forge-interface.6.1). A plain refresh prints no `answers`.",
+                "description": "Present only on a refresh narrowed by `--source`, `--only` or `--branch` (FS-011-command-line.9.2, FS-011-command-line.9.2.1): one entry per history the run asked, in the order kept. A history not listed was not asked and kept its answer and its age (FS-001-forge-interface.6.1). A plain refresh prints no `answers`.",
                 "items": {
                   "type": "object",
                   "required": ["source", "capability", "ok"],
@@ -1374,7 +1374,8 @@
                   "properties": {
                     "source": { "type": "string", "description": "The source name, as configured." },
                     "capability": { "type": ["string", "null"], "description": "The fetch subcommand — pull-requests, branch-gates, issues, notices or messages — or null for a source whose answer is one history: a native provider, a task store, a site source, or a forge whose declaration could not be read." },
-                    "ok": { "type": "boolean", "description": "It answered completely. False keeps its last-good answer, marked stale and failed." }
+                    "ok": { "type": "boolean", "description": "It answered completely. False keeps its last-good answer, marked stale and failed." },
+                    "head": { "type": "string", "description": "Only under `--branch`: the branch whose pull requests, their threads and gate the source was asked; its answer is that branch's history, beside the declared ones (FS-011-command-line.9.2.1, FS-001-forge-interface.6.1.1)." }
                   }
                 }
               }

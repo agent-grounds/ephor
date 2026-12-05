@@ -804,6 +804,19 @@ impl NavigatorState {
         }
     }
 
+    /// The project and branch the selected row is placed on: a branch row's
+    /// own, or the head a pull request row reports. What `R` offers that
+    /// branch's pull requests for (§FS-011-command-line.9.2.1).
+    pub fn selected_branch(&mut self) -> Option<(String, String)> {
+        match self.selected_row()? {
+            Selected::Branch(project, info) => Some((project, info.branch)),
+            Selected::Item(item) | Selected::Work(item) => item.raw["branch"]
+                .as_str()
+                .map(|branch| (item.project.clone(), branch.to_string())),
+            Selected::Project(_) => None,
+        }
+    }
+
     /// The line the cursor is on, where it is on one (§FS-005-dispatch.23).
     /// What the work's own keys are measured against when they are pressed.
     fn selected_work(&mut self) -> Option<(Item, WorkLine)> {

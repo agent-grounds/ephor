@@ -57,6 +57,21 @@ fn a_project_is_as_old_as_its_oldest_history() {
     assert_eq!(age(Some(&cache), &["gdev"]), Some(at(0)));
 }
 
+/// A branch history is not a declared history, so a refresh of one
+/// branch's pull requests leaves the project exactly as old as it was
+/// (§FS-011-command-line.9.2.1, §FS-011-command-line.12).
+#[test]
+fn a_branch_history_does_not_change_the_projects_age() {
+    let mut gdev = gdev();
+    gdev.heads = vec![crate::feed::history::HeadHistory {
+        head: "fix/foo".to_string(),
+        history: history(Some("pull-requests"), Some(30), Some(30)),
+        ..Default::default()
+    }];
+    let cache = feed(Some(10), vec![("gdev", gdev)]);
+    assert_eq!(age(Some(&cache), &["gdev"]), Some(at(0)));
+}
+
 /// A source that keeps failing is still stamped asked by every refresh, so it
 /// ages like any other and never holds the project past its TTL; the failure
 /// is the slot's to say.

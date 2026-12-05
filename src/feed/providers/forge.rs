@@ -261,7 +261,7 @@ impl Provider for ForgeProvider {
     /// Every history at once, flattened, failing on the first failure
     /// (§FS-001-forge-interface.6.1).
     fn fetch(&self, ctx: &ProviderContext) -> ProviderResult {
-        match self.answer(ctx, None, None).contribution() {
+        match self.answer(ctx, None, None, None).contribution() {
             Some(Ok(items)) => Ok(items),
             Some(Err(why)) => Err(ProviderError(why)),
             None => Ok(Vec::new()),
@@ -269,7 +269,7 @@ impl Provider for ForgeProvider {
     }
 
     fn fetch_histories(&self, ctx: &ProviderContext) -> Fetched {
-        self.answer(ctx, None, None)
+        self.answer(ctx, None, None, None)
     }
 }
 
@@ -293,7 +293,10 @@ impl ForgeProvider {
     /// (§FS-001-forge-interface.6.1). `only` asks that one capability and no
     /// other, and a block that does not declare it is asked nothing
     /// (§FS-011-command-line.9.2); `probed` is the declaration already read,
-    /// so a narrowed run probes each block once.
+    /// so a narrowed run probes each block once. `head`, beside `only` of
+    /// `pull-requests`, asks one head's pull requests of a block that declared
+    /// `pull_requests_by_head`, and a block that did not is asked nothing
+    /// (§FS-011-command-line.9.2.1, §FS-001-forge-interface.2).
     ///
     /// The probe's own failure is reported verbatim: it is the first thing
     /// this forge does, so it is where an unreachable host, a crash or a
@@ -304,6 +307,7 @@ impl ForgeProvider {
         ctx: &ProviderContext,
         only: Option<&str>,
         probed: Option<Capabilities>,
+        head: Option<&str>,
     ) -> Fetched {
         let capabilities = match probed.map(Ok).unwrap_or_else(|| self.forge.capabilities()) {
             Ok(capabilities) => capabilities,
@@ -318,8 +322,21 @@ impl ForgeProvider {
                 self.name
             )));
         }
-        let request = Request::new(self.config.clone(), ctx);
+        let mut request = Request::new(self.config.clone(), ctx);
         let declared = capabilities.fetches();
+        if head.is_some() {
+            // Never handed to a block that did not declare it: one that does
+            // not know the field would answer for every head
+            // (§FS-001-forge-interface.2).
+            if !capabilities.pull_requests_by_head || only != Some("pull-requests") {
+                return Fetched {
+                    samples: None,
+                    declared: Some(declared),
+                    answers: Vec::new(),
+                };
+            }
+            request.head = head.map(String::from);
+        }
         let mut answers = Vec::new();
         // A whole-source probe with no fetch capabilities completed with an
         // empty answer (§FS-001-forge-interface.6.1). Under --only, an empty
@@ -360,7 +377,11 @@ impl ForgeProvider {
         let mut items: Vec<Item> = Vec::new();
         match fetch {
             "pull-requests" => {
-                for pr in self.forge.pull_requests(request)? {
+                let pulls = self.forge.pull_requests(request)?;
+                if let Some(head) = &request.head {
+                    off_head(head, &pulls)?;
+                }
+                for pr in pulls {
                     items.push(policy::pull_request_item(self.name, &ctx.project_id, &pr));
                 }
             }
@@ -415,6 +436,27 @@ impl ForgeProvider {
             }
         }
         Ok(items)
+    }
+}
+
+/// An answer asked by head holds only that head's pull requests: one on any
+/// other head, or naming none, fails the whole answer as a malformed field
+/// does, so a forge that ignores `head` cannot pass its whole listing off as
+/// one branch's (§FS-001-forge-interface.2).
+fn off_head(head: &str, pulls: &[crate::forge::PullRequest]) -> Result<(), ProviderError> {
+    match pulls
+        .iter()
+        .find(|pull| pull.branch.as_deref() != Some(head))
+    {
+        None => Ok(()),
+        Some(pull) => Err(ProviderError(format!(
+            "asked for {head}'s pull requests, it answered {} {}",
+            pull.id,
+            match &pull.branch {
+                Some(branch) => format!("on {branch}"),
+                None => "with no branch".to_string(),
+            }
+        ))),
     }
 }
 

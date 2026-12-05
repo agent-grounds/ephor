@@ -231,7 +231,6 @@ fn answers(output: &Output) -> Vec<Value> {
 /// and an unheld sweep still refetches the project whole
 /// (§FS-011-command-line.9.2.1, §FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: `refresh --branch` asks one head's pull requests and nothing else; implement removes this"]
 fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
     let world = watching(
         3,
@@ -325,7 +324,6 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
 /// nothing on another head moves. The next whole refresh decides every row
 /// and drops the branch history (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a branch answer retires what left its head until a whole refresh; implement removes this"]
 fn a_branch_answer_retires_what_left_its_head_until_a_whole_refresh() {
     let world = watching(
         600,
@@ -374,7 +372,6 @@ fn a_branch_answer_retires_what_left_its_head_until_a_whole_refresh() {
 /// its rows stale; the source's error line names the head
 /// (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a failed branch refresh keeps its last good and marks only its rows; implement removes this"]
 fn a_failed_branch_refresh_keeps_its_last_good_and_marks_only_its_rows() {
     let world = watching(
         600,
@@ -416,7 +413,6 @@ fn a_failed_branch_refresh_keeps_its_last_good_and_marks_only_its_rows() {
 /// with no head, is a failure, and nothing from it is stored
 /// (§FS-001-forge-interface.2, §FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: an answer off its head fails and stores nothing; implement removes this"]
 fn an_answer_off_its_head_fails_and_stores_nothing() {
     let pulls = json!([
         pull("5", Some(FOO), "Retry window"),
@@ -467,7 +463,6 @@ fn an_answer_off_its_head_fails_and_stores_nothing() {
 /// nor drop its history (the author's addition 1 on #276,
 /// §FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a whole refresh that began before a branch refresh does not override it; implement removes this"]
 fn a_whole_refresh_that_began_first_does_not_override_a_branch_refresh() {
     let world = watching(600, json!([pull("5", Some(FOO), "Retry window, whole")]));
     refreshed(&world);
@@ -508,7 +503,6 @@ fn a_whole_refresh_that_began_first_does_not_override_a_branch_refresh() {
 /// an outcome with `ok` false, before any data call
 /// (§FS-011-command-line.9.2.1).
 #[test]
-#[ignore = "red until #276: each `--branch` refusal is decided before any data call; implement removes this"]
 fn every_branch_refusal_is_decided_before_any_data_call() {
     let world = watching(600, json!([pull("5", Some(FOO), "Retry window")]));
     let mut providers = bound_blocks();

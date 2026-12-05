@@ -239,6 +239,7 @@ pub fn forge_call(
         tickets: Vec::new(),
         user: defaults.github_user.clone(),
         timeout_seconds: timeout,
+        head: None,
     };
     Ok((forge::ForgeProvider::external(block)?.into_forge(), request))
 }

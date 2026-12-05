@@ -357,6 +357,40 @@ fn every_capability_is_declared_and_every_declared_one_is_read() {
     );
 }
 
+/// The question of one branch's pull requests is one an author can find:
+/// the capability that offers it, and the `head` a request carries for it
+/// (§FS-001-forge-interface.1, §FS-011-command-line.9.2.1).
+#[test]
+fn the_pull_requests_by_head_question_is_published() {
+    let capability = &definition("capabilities_response")["properties"]["pull_requests_by_head"];
+    assert_eq!(capability["type"], "boolean", "{capability:#}");
+    assert_eq!(capability["default"], false, "{capability:#}");
+    let head = &definition("request")["properties"]["head"];
+    assert_eq!(head["type"], "string", "{head:#}");
+    assert!(
+        head["description"]
+            .as_str()
+            .is_some_and(|said| said.contains("pull_requests_by_head")),
+        "{head:#}"
+    );
+    let declared: Capabilities =
+        serde_json::from_value(json!({ "pull_requests": true, "pull_requests_by_head": true }))
+            .expect("the declaration reads");
+    assert!(declared.pull_requests_by_head);
+    let plain = wire(&crate::forge::Request {
+        config: json!({}),
+        project: "graal".into(),
+        tickets: Vec::new(),
+        user: None,
+        timeout_seconds: 10,
+        head: None,
+    });
+    assert!(
+        plain.get("head").is_none(),
+        "no other request carries `head`: {plain:#}"
+    );
+}
+
 /// The branch-gate question is one an author can find: the capability, the
 /// subcommand and its answer, and the `branch` and `runs` that name a watched
 /// branch's gate where a pull request's carries a number
@@ -535,10 +569,18 @@ esac
             tickets: vec!["APP-12".into()],
             user: Some("you".into()),
             timeout_seconds: 10,
+            head: None,
         };
         let target = json!({ "subject": "c1" });
         forge.capabilities().expect("capabilities");
         forge.pull_requests(&request).expect("pull-requests");
+        // One branch's pull requests carry `head` (§FS-011-command-line.9.2.1).
+        forge
+            .pull_requests(&Request {
+                head: Some("you/fix".into()),
+                ..request.clone()
+            })
+            .expect("pull-requests of one head");
         forge.issues(&request).expect("issues");
         forge.notices(&request).expect("notices");
         forge.messages(&request).expect("messages");

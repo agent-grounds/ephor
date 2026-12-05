@@ -36,6 +36,13 @@ pub use crate::matter::Attachment;
 pub struct Capabilities {
     /// Answers [`Forge::pull_requests`].
     pub pull_requests: bool,
+    /// Answers [`Forge::pull_requests`] for one head: handed `head` in the
+    /// request, it reports only the pull requests whose head branch that is
+    /// (§FS-001-forge-interface.1). Kept apart from `pull_requests` because a
+    /// forge that cannot filter by head would answer its whole listing, and
+    /// it is what lets a refresh ask about one branch for that branch's cost
+    /// (§FS-011-command-line.9.2.1).
+    pub pull_requests_by_head: bool,
     /// Embeds `threads` in the pull requests it returns.
     pub conversation: bool,
     /// Embeds `gate` in the pull requests it returns.
@@ -700,6 +707,12 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     pub timeout_seconds: u64,
+    /// `pull-requests` only, and only to an implementation that declared
+    /// `pull_requests_by_head`: the head branch whose pull requests are asked
+    /// (§FS-001-forge-interface.2). Named apart from `branch`, which is a
+    /// watched branch in `failures` and `restart`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 impl Request {
@@ -710,6 +723,7 @@ impl Request {
             tickets: ctx.tickets.clone(),
             user: ctx.github_user.clone(),
             timeout_seconds: ctx.timeout.as_secs(),
+            head: None,
         }
     }
 }
@@ -1023,6 +1037,7 @@ printf '%s' '[{"id":"dm-dana","title":"Dana","updated_at":"2026-10-07T09:02:00Z"
             tickets: Vec::new(),
             user: None,
             timeout_seconds: 10,
+            head: None,
         };
         let err = forge
             .messages(&request)

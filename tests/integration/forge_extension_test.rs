@@ -705,6 +705,7 @@ fn ticking_a_task_reaches_the_extension_verbatim() {
                 tickets: Vec::new(),
                 user: Some("dev".to_string()),
                 timeout_seconds: 10,
+                head: None,
             },
             &target,
         )
@@ -743,6 +744,7 @@ fn a_reply_reaches_the_extension_with_the_words_and_the_thread() {
                 tickets: Vec::new(),
                 user: Some("dev".to_string()),
                 timeout_seconds: 10,
+                head: None,
             },
             &target,
             "Widened to 30s — see the test in retry_test.rs.",
@@ -789,6 +791,7 @@ fn an_extension_that_cannot_tick_says_so() {
                 tickets: Vec::new(),
                 user: None,
                 timeout_seconds: 10,
+                head: None,
             },
             &json!({ "state": "open" }),
         )

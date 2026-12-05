@@ -484,7 +484,6 @@ fn whole_at(began: i64, when: i64) -> ProviderSlot {
 /// pull requests — `G/5`, absent from it, is gone, and `G/7`, now on fix/foo,
 /// is shown (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a branch answer is a history of its own that decides only its head; implement removes this"]
 fn a_branch_answer_is_its_own_history_and_decides_only_its_head() {
     let whole = whole_at(0, 0);
     let slot = commit_head(
@@ -514,7 +513,6 @@ fn a_branch_answer_is_its_own_history_and_decides_only_its_head() {
 /// An empty complete answer for a head retires every pull request the whole
 /// answer recorded on it, and nothing else (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: an empty branch answer retires its head's pull requests; implement removes this"]
 fn an_empty_branch_answer_retires_its_heads_pull_requests() {
     let slot = commit_head(
         Some(&whole_at(0, 0)),
@@ -530,7 +528,6 @@ fn an_empty_branch_answer_retires_its_heads_pull_requests() {
 /// failed, and is stamped asked; the source does not read failed for it
 /// (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a failed branch answer keeps its last good; implement removes this"]
 fn a_failed_branch_answer_keeps_its_last_good() {
     let answered = commit_head(
         Some(&whole_at(0, 0)),
@@ -560,7 +557,6 @@ fn a_failed_branch_answer_keeps_its_last_good() {
 /// shown. A tie goes to the declared history, and a branch run that began
 /// before the whole one shows nothing (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: overlapping runs compare when each began asking; implement removes this"]
 fn overlapping_runs_compare_when_each_began_asking() {
     let branch = Ok(vec![vec![pr("5", "fix/foo", "branch 5")]]);
     let overlapped = commit_head(
@@ -595,7 +591,6 @@ fn overlapping_runs_compare_when_each_began_asking() {
 /// A history written before the start was kept is read as having begun when
 /// it was asked (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a history with no recorded start began when it was asked; implement removes this"]
 fn a_history_with_no_recorded_start_began_when_it_was_asked() {
     let mut whole = whole_at(0, 600);
     for history in &mut whole.histories {
@@ -614,7 +609,6 @@ fn a_history_with_no_recorded_start_began_when_it_was_asked() {
 /// A declared `pull-requests` history that never answered counts as the
 /// earliest, so a branch answer is shown over it (§FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a never-answered declared history counts as the earliest; implement removes this"]
 fn a_declared_history_that_never_answered_counts_as_the_earliest() {
     let never = commit_whole(None, at(0), Err(FAILED), PRS);
     let slot = commit_head(
@@ -631,7 +625,6 @@ fn a_declared_history_that_never_answered_counts_as_the_earliest() {
 /// moved between them show the newest, whichever head was committed first
 /// (author's addition 5 on #276, §FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: the newest of two winning heads shows a moved pull request; implement removes this"]
 fn the_newest_of_two_winning_heads_shows_a_moved_pull_request() {
     let whole = whole_at(0, 0);
     let on_foo = Ok(vec![vec![pr("5", "fix/foo", "foo 5")]]);
@@ -657,7 +650,6 @@ fn the_newest_of_two_winning_heads_shows_a_moved_pull_request() {
 /// block a's pull requests, then block a's issues, then block b's
 /// (§FS-001-forge-interface.6.1.1, §AR-008-pipeline.2).
 #[test]
-#[ignore = "red until #276: a branch report takes the pull-requests place in its block; implement removes this"]
 fn a_branch_report_takes_the_pull_requests_place_in_its_block() {
     let whole = commit_whole(
         None,
@@ -692,7 +684,6 @@ fn a_branch_report_takes_the_pull_requests_place_in_its_block() {
 /// only a whole reading deletes a mark (author's addition 4 on #276,
 /// §FS-001-forge-interface.6.1.1).
 #[test]
-#[ignore = "red until #276: a branch history's hidden reports stay live for read marks; implement removes this"]
 fn the_reports_a_branch_history_hides_stay_live_for_read_marks() {
     let slot = commit_head(
         Some(&whole_at(0, 0)),
@@ -714,7 +705,6 @@ fn the_reports_a_branch_history_hides_stay_live_for_read_marks() {
 /// asked alone, a failed whole answer and a failed `pull-requests` answer keep
 /// them; a complete whole or `pull-requests` answer drops them.
 #[test]
-#[ignore = "red until #276: branch histories survive every commit but a newer complete pull-requests answer; implement removes this"]
 fn branch_histories_survive_every_commit_but_a_newer_complete_pull_requests_answer() {
     let slot = commit_head(
         Some(&whole_at(0, 0)),
@@ -770,4 +760,29 @@ fn branch_histories_survive_every_commit_but_a_newer_complete_pull_requests_answ
         prs.heads.is_empty(),
         "a newer complete pull-requests answer drops it"
     );
+}
+
+/// The site path commits a source whole as one history with no capability,
+/// so it has no `pull-requests` answer to decide a head by: it carries every
+/// branch history, answered or failed (author's addition 2 on #276,
+/// §FS-001-forge-interface.6.1.1).
+#[test]
+fn a_site_sources_whole_answer_carries_its_branch_histories() {
+    let slot = commit_head(
+        Some(&whole_at(0, 0)),
+        "fix/foo",
+        at(300),
+        at(310),
+        Ok(vec![vec![pr("5", "fix/foo", "branch 5")]]),
+    );
+    let site = commit_whole(
+        Some(&slot),
+        at(900),
+        Ok(vec![(None, vec![vec![]])]),
+        &[None],
+    );
+    assert_eq!(site.heads.len(), 1, "{site:#?}");
+    assert_eq!(site.heads[0].head, "fix/foo");
+    let failed = commit_whole(Some(&slot), at(900), Err(FAILED), &[None]);
+    assert_eq!(failed.heads.len(), 1, "{failed:#?}");
 }

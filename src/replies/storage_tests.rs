@@ -46,6 +46,7 @@ pub(crate) fn pending(item: &Item, path: PathBuf, reconciliation: bool) -> Recor
             user: binding.user.clone(),
             tickets: vec![],
             timeout_seconds: 1,
+            head: None,
         }),
         binding,
         text: "Thanks".into(),

@@ -12,7 +12,7 @@ use crate::feed::age;
 use crate::feed::cache::{self, ProjectFeed};
 use crate::feed::config::{load_config, StatusConfig};
 use crate::feed::model::ItemKind;
-use crate::feed::narrow::Binding;
+use crate::feed::narrow::{Binding, Narrowing};
 use crate::feed::refresh::{refresh_project, site_source_names, Ask};
 use crate::feed::render::{self, Style};
 use crate::registry;
@@ -108,6 +108,7 @@ fn refresh_projects(
     projects: &[String],
     quiet: bool,
     narrow: Option<(&str, Option<&'static str>)>,
+    branch: Option<Branch<'_>>,
     when: crate::monitors::watch::When,
 ) -> Result<RefreshTally> {
     let registry_doc = load_registry_doc()?;
@@ -122,11 +123,20 @@ fn refresh_projects(
             known_project(config, project).map(|project_config| (project, project_config))
         })
         .collect::<Result<Vec<_>>>()?;
-    let narrowing = match narrow {
-        Some((source, only)) => Some(crate::feed::narrow::resolve(
+    let narrowing = match (narrow, branch) {
+        // One branch's pull requests, resolved and refused here, before any
+        // data call (§FS-011-command-line.9.2.1).
+        (narrow, Some(branch)) => Some(crate::feed::narrow::branch(
+            config,
+            &selected,
+            branch.all,
+            narrow.map(|(source, _)| source),
+            branch.head,
+        )?),
+        (Some((source, only)), None) => Some(crate::feed::narrow::resolve(
             config, &selected, source, only,
         )?),
-        None => None,
+        (None, None) => None,
     };
 
     // Shared sources are fetched once for the whole site and placed by the
@@ -192,6 +202,22 @@ fn refresh_projects(
             // None of its blocks declares the capability: nothing was asked.
             continue;
         }
+        let mut notes = outcome.notes.clone();
+        // Each forge it binds that did not declare filtering by head is
+        // named, never asked in its place (§FS-011-command-line.9.2.1).
+        if let Some(
+            narrowing @ Narrowing {
+                head: Some(head), ..
+            },
+        ) = &narrowing
+        {
+            notes.extend(narrowing.unasked.iter().map(|source| {
+                format!(
+                    "'{source}' has not declared `pull_requests_by_head`, so it was not asked \
+                     for {head}'s pull requests, their threads and gate"
+                )
+            }));
+        }
         asked.push(project.clone());
         refreshed += 1;
         contributions.add(outcome.contributions);
@@ -204,7 +230,7 @@ fn refresh_projects(
         // A source that answered but could not be carried whole is not an
         // error and is not silent either: which matter, which key, and enough
         // of the reason to go and fix the plan (§FS-005-dispatch.8).
-        for note in &outcome.notes {
+        for note in &notes {
             eprintln!("note: {project}: {note}");
         }
         if outcome.contributions.total_failure() {
@@ -223,7 +249,7 @@ fn refresh_projects(
                 .collect::<Vec<_>>(),
             // What a human surface says, `--json` says too
             // (§REQ-002-parity.3).
-            "notes": outcome.notes,
+            "notes": notes,
         });
         // Which histories a narrowed run asked; a plain run prints exactly
         // the fields it printed before (§FS-011-command-line.7).
@@ -231,8 +257,27 @@ fn refresh_projects(
             reading["answers"] = serde_json::json!(outcome.asked);
         }
         per_project.push(reading);
-        if !quiet {
-            println!("{project}: {} items", outcome.item_count);
+        if quiet {
+            continue;
+        }
+        match narrowing
+            .as_ref()
+            .and_then(|narrowing| narrowing.head.as_ref())
+        {
+            // Per source asked, what it asked in words, and how many pull
+            // requests the branch now holds there (§FS-011-command-line.9.2.1).
+            Some(head) => {
+                for answer in outcome.asked.iter().filter(|answer| answer.ok) {
+                    println!(
+                        "{project}: asked {} for {head}'s pull requests, their threads and gate: \
+                         {} pull request{}",
+                        answer.source,
+                        answer.pulls,
+                        if answer.pulls == 1 { "" } else { "s" }
+                    );
+                }
+            }
+            None => println!("{project}: {} items", outcome.item_count),
         }
     }
 
@@ -306,6 +351,15 @@ fn refresh_projects(
         skipped: narrowing
             .map(|narrowing| narrowing.skipped().into_iter().map(String::from).collect()),
     })
+}
+
+/// A refresh narrowed to one branch's pull requests: the head, and whether
+/// the run named no project and so selected every configured one
+/// (§FS-011-command-line.9.2.1).
+#[derive(Clone, Copy)]
+struct Branch<'a> {
+    head: &'a str,
+    all: bool,
 }
 
 /// Ask every bound pool what it has left, and keep what it said beside ephor's
@@ -665,6 +719,18 @@ pub fn feed(args: &FeedArgs, scope: &Projects) -> Result<ExitCode> {
     for notice in &past_ttl {
         eprintln!("note: {notice}");
     }
+    // A branch history whose last asking failed says so on its source's
+    // error line until it answers again or is dropped; it does not make the
+    // source read failed (§FS-001-forge-interface.6.1.1).
+    for feed in &feeds {
+        for (name, slot) in &feed.providers {
+            if slot.heads.iter().any(|head| head.history.error.is_some()) {
+                if let Some(line) = slot.error_line() {
+                    eprintln!("error: {}: {name}: {line}", feed.project);
+                }
+            }
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -715,6 +781,11 @@ pub fn refresh(args: &RefreshArgs, scope: &Projects) -> Result<ExitCode> {
     // Below the projects, one source or one of its capabilities; the flags
     // on their own are refused before anything is read
     // (§FS-011-command-line.9.2).
+    crate::feed::narrow::branch_flags(
+        args.branch.as_deref(),
+        args.only.as_deref(),
+        args.monitors_now,
+    )?;
     let only = crate::feed::narrow::only(args.source.as_deref(), args.only.as_deref())?;
     // Refusal 7: a narrowed run reads no monitor, so none to read now.
     if args.monitors_now && args.source.is_some() {
@@ -732,7 +803,18 @@ pub fn refresh(args: &RefreshArgs, scope: &Projects) -> Result<ExitCode> {
     // Under `--json` the per-project lines would land on standard output
     // beside the reading (§FS-011-command-line.7), so they are withheld and
     // the whole tally is printed at the end instead.
-    let tally = refresh_projects(&config, &selected, args.quiet || args.json, narrow, when)?;
+    let branch = args.branch.as_deref().map(|head| Branch {
+        head,
+        all: selected.is_empty(),
+    });
+    let tally = refresh_projects(
+        &config,
+        &selected,
+        args.quiet || args.json,
+        narrow,
+        branch,
+        when,
+    )?;
     if args.json {
         let mut reading = serde_json::json!({
             "refreshed": tally.refreshed,
@@ -1127,6 +1209,14 @@ pub fn mark_read(args: &MarkReadArgs, scope: &Projects) -> Result<ExitCode> {
             .iter()
             .map(|matter| (matter.key.as_str().to_string(), cache::Mark::of(matter)))
             .collect();
+        // A report a branch history hides is not gone: the declared history
+        // still reports it, so only a whole reading deletes its mark
+        // (§FS-001-forge-interface.6.1.1).
+        live_ids.extend(
+            feed.hidden()
+                .iter()
+                .map(|matter| matter.key.as_str().to_string()),
+        );
         for item in feed.items() {
             live_ids.insert(item.id.clone());
             if let Some(id) = &args.id {
