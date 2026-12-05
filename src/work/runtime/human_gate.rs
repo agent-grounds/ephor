@@ -122,6 +122,11 @@ fn machine_flag(machine: Option<&Path>) -> String {
         .unwrap_or_default()
 }
 
+/// One runtime verb the review asks from `root` — the gate's machine to read,
+/// or the owner's move to make (§FS-005-dispatch.9.1) — captured: what it
+/// printed where it answered, and otherwise its refusal, read back by the one
+/// rule every runner's refusal is read by (§FS-005-dispatch.19.1) beside the
+/// summons's own account of how it ended.
 fn captured(config: &WorkConfig, root: &Path, command: String) -> Result<String> {
     if let Some(reason) = super::refusal(config) {
         return Err(refused(reason));
@@ -133,12 +138,12 @@ fn captured(config: &WorkConfig, root: &Path, command: String) -> Result<String>
     )?;
     let output = answer.output.as_deref().unwrap_or("");
     if !answer.is_done() {
-        return Err(refused(format!(
-            "{}: {} · {}",
-            super::runner(config),
-            answer.refusal("work.review"),
-            output.trim()
-        )));
+        let ended = answer.refusal("work.review");
+        let said = super::refusal_in(output);
+        return Err(refused(match said.is_empty() {
+            true => format!("{}: {ended}", super::runner(config)),
+            false => format!("{}: {ended} · {said}", super::runner(config)),
+        }));
     }
     Ok(output.to_string())
 }

@@ -352,7 +352,7 @@ fn sentence(config: &WorkConfig, verb: &str, answer: &Answer) -> EphorError {
     let said = [answer.errors.as_deref(), answer.output.as_deref()]
         .into_iter()
         .flatten()
-        .map(super::said)
+        .map(super::refusal_in)
         .find(|said| !said.is_empty())
         .unwrap_or_default();
     EphorError::Command(match said.is_empty() {

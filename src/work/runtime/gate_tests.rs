@@ -384,7 +384,6 @@ fn a_root_is_listed_once_in_the_runners_own_words() {
 /// sentence by the one rule every runner's refusal is read by, never the
 /// document with its way out (§FS-005-dispatch.19.1).
 #[test]
-#[ignore = "red until #283: a gate verb's refusal reads the error document's sentence; implement removes this"]
 fn a_gate_verb_refused_with_an_error_document_reads_back_its_sentence() {
     let world = World::new(false);
     let review = world.review();

@@ -456,14 +456,19 @@ pub fn listed_live(config: &WorkConfig, roots: &[PathBuf]) -> Option<Refused> {
     };
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
+        // The listing's refusal, read by the one rule every refusal is; told by its exit where it said nothing (§FS-005-dispatch.19.1).
+        let said = super::refusal_in(&stderr);
+        let told = match said.is_empty() {
+            true => format!("failed with {}", output.status),
+            false => format!("said: {said}"),
+        };
         return Some(Refused {
             root: first.clone(),
             says: format!(
-                "{} cannot be checked for a live run: {} {} said: {}",
+                "{} cannot be checked for a live run: {} {} {told}",
                 first.display(),
                 runner(config),
                 RUNS_VERB.join(" "),
-                stderr.trim()
             ),
         });
     }
@@ -833,7 +838,6 @@ mod tests {
     /// (§FS-005-dispatch.36.3, §FS-005-dispatch.19.1).
     #[cfg(unix)]
     #[test]
-    #[ignore = "red until #283: the live-run check reads a framed refusal through the shared rule; implement removes this"]
     fn a_listing_refused_with_a_framed_report_reads_back_one_line_carrying_its_cause() {
         let tmp = tempfile::tempdir().unwrap();
         let roots = vec![tmp.path().join("panta")];
@@ -852,7 +856,6 @@ mod tests {
     /// (§FS-005-dispatch.19.1).
     #[cfg(unix)]
     #[test]
-    #[ignore = "red until #283: the live-run check reads an error document's sentence; implement removes this"]
     fn a_listing_refused_with_an_error_document_reads_back_its_sentence() {
         let tmp = tempfile::tempdir().unwrap();
         let roots = vec![tmp.path().join("panta")];
@@ -871,7 +874,6 @@ mod tests {
     /// (§FS-005-dispatch.19.1).
     #[cfg(unix)]
     #[test]
-    #[ignore = "red until #283: a silent failed listing is told by its exit status; implement removes this"]
     fn a_listing_refused_with_nothing_printed_is_told_by_its_exit() {
         let tmp = tempfile::tempdir().unwrap();
         let roots = vec![tmp.path().join("panta")];
