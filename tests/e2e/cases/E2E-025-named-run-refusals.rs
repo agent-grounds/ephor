@@ -498,6 +498,8 @@ fn issue_210_the_pty_driver_keeps_a_clean_exit_that_closes_its_terminal_first() 
         .arg("-c")
         .arg(PTY_DRIVER)
         .arg(&tui)
+        // The stand-in's first frame (§REQ-003-test-isolation.6); it has no load to wait out.
+        .arg("stand-in ready")
         .output()
         .expect("drive the stand-in through a pseudo-terminal");
     let took = started.elapsed();
@@ -582,7 +584,6 @@ os._exit(0)
 /// of `jwRqq` reach the loaded screen and the stand-in's exit 0 comes back.
 #[cfg(unix)]
 #[test]
-#[ignore = "red until #279: the pty driver types into the loading frame, so the keys meant for the start screen are dropped; implement removes this"]
 fn issue_279_the_pty_driver_types_nothing_until_the_interface_has_loaded() {
     let world = World::new();
     let tui = world.stub("loading-tui", LOADING_TUI);
@@ -621,13 +622,62 @@ fn issue_279_the_pty_driver_types_nothing_until_the_interface_has_loaded() {
     );
 }
 
+/// A load that outlasts the pty driver's deadline ends the case with 124 and
+/// one line naming the text the driver waited for (§REQ-003-test-isolation.6),
+/// so it reads as a load that never ended and not as a screen that showed the
+/// wrong thing. The driver's deadline is set to one second, under the
+/// stand-in's two-second load, so the pin costs a second rather than the
+/// default fifteen, and the driver types nothing into the load.
+#[cfg(unix)]
+#[test]
+fn issue_279_the_pty_driver_names_the_start_screen_its_deadline_came_before() {
+    let world = World::new();
+    let tui = world.stub("loading-tui", LOADING_TUI);
+    settle(&tui);
+
+    let started = std::time::Instant::now();
+    let driven = Command::new("python3")
+        .arg("-c")
+        .arg(PTY_DRIVER)
+        .arg(&tui)
+        .arg(START_SCREEN)
+        .arg("1")
+        .output()
+        .expect("drive the loading stand-in through a pseudo-terminal");
+    let took = started.elapsed();
+    let transcript = String::from_utf8_lossy(&driven.stdout);
+
+    assert_eq!(
+        driven.status.code(),
+        Some(124),
+        "the driver reported {:?} after {:.1}s for a stand-in still loading at its 1 s deadline; \
+         a 0 means it typed a `q` into the load:\n{transcript}\n{}",
+        driven.status.code(),
+        took.as_secs_f64(),
+        stderr(&driven)
+    );
+    assert_eq!(
+        stderr(&driven),
+        format!("pty driver: the start screen never drew {START_SCREEN:?} within 1 s\n"),
+        "the deadline did not end the case with one line naming the text it waited for:\n\
+         {transcript}"
+    );
+}
+
 /// Run `jwRqq` through a real pseudo-terminal: down to the project, open its
-/// work, press the run key, then leave both screens. Each key waits out a
-/// fixed settle window first, so a slower renderer (seen under load on the
-/// macOS runner) gets to finish one redraw before the next key lands
-/// mid-frame, the way a real reader's keystrokes are spaced out rather than
-/// arriving as one burst. The window is fixed rather than "wait for quiet"
-/// because the screen redraws on its own tick and is never actually quiet.
+/// work, press the run key, then leave both screens. The first key waits for
+/// the start screen's header, `START_SCREEN` (§REQ-003-test-isolation.6):
+/// until it is drawn `ephor tui` shows its loading frame, which drops every
+/// key but `q` and `ctrl-c` (§FS-019-waiting.5.1), and on a loaded machine the
+/// load outlasted the fixed half second the driver once waited, so the keys
+/// meant for the work screen were dropped (agent-grounds/ephor#279). Once the
+/// start screen is drawn the session keeps what is typed ahead of it, so each
+/// later key waits out a fixed settle window only as pacing: a slower renderer
+/// (seen under load on the macOS runner) gets to finish one redraw before the
+/// next key lands mid-frame, the way a real reader's keystrokes are spaced out
+/// rather than arriving as one burst. That window is fixed rather than "wait
+/// for quiet" because the screen redraws on its own tick and is never actually
+/// quiet.
 ///
 /// The pty is unusually wide (see `COLS` on `terminal_text` below): the work
 /// screen's header is one fixed row with no wrap, and the refusal names the
@@ -656,31 +706,51 @@ fn screen(world: &World) -> Output {
         .arg("-c")
         .arg(PTY_DRIVER)
         .arg(ephor.get_program())
+        .arg(START_SCREEN)
         .output()
         .expect("drive the work screen through a pseudo-terminal")
 }
 
 /// The pseudo-terminal driver `screen` runs, kept apart so that the driver
-/// itself can be pinned against a stand-in for the work screen (see
-/// `issue_210_the_pty_driver_keeps_a_clean_exit_that_closes_its_terminal_first`).
-/// `python3 -c PTY_DRIVER <program>` runs `<program> tui --overview` on the
-/// pty — the keys below are the overview's, and the interface opens on the
-/// Waiting screen unless told otherwise (§FS-019-waiting.5) — types `jwRqq`
-/// into it, writes everything the terminal received to its own stdout,
-/// and exits with the program's own status; 124 means its 15 s deadline came
-/// first. An end of file on the master ends the reading but not the wait: the
-/// driver then waits for the program, up to that same deadline, before it
-/// reports anything.
+/// itself can be pinned against stand-ins for the work screen (see
+/// `issue_210_the_pty_driver_keeps_a_clean_exit_that_closes_its_terminal_first`
+/// and `issue_279_the_pty_driver_types_nothing_until_the_interface_has_loaded`).
+/// `python3 -c PTY_DRIVER <program> <ready-text> [<deadline-seconds>]` runs
+/// `<program> tui --overview` on the pty — the keys below are the overview's,
+/// and the interface opens on the Waiting screen unless told otherwise
+/// (§FS-019-waiting.5) — types `jwRqq` into it, writes everything the terminal
+/// received to its own stdout, and exits with the program's own status; 124
+/// means its deadline, 15 s unless the third argument says otherwise, came
+/// first.
+///
+/// It types nothing until `<ready-text>` is in what the terminal has received
+/// so far (§REQ-003-test-isolation.6): `ephor tui` draws a loading frame while
+/// its session opens and drops every key but `q` and `ctrl-c` there
+/// (§FS-019-waiting.5.1), and how long that takes belongs to the machine. The
+/// text is matched in all the bytes received, never in one read, so a read
+/// boundary cannot split it. A program that leaves before drawing it is
+/// reported by its own status, as ever; a deadline that comes first ends the
+/// run with 124 and one stderr line naming the text, so a load that never ends
+/// reads as that rather than as a screen that showed the wrong thing.
+///
+/// An end of file on the master ends the reading but not the wait: the driver
+/// then waits for the program, up to that same deadline, before it reports
+/// anything.
 #[cfg(unix)]
 const PTY_DRIVER: &str = r#"import fcntl, os, pty, select, struct, subprocess, sys, termios, time
+if len(sys.argv) not in (3, 4):
+    sys.exit("usage: PTY_DRIVER <program> <ready-text> [<deadline-seconds>]")
+ready_text = sys.argv[2]
+limit = float(sys.argv[3]) if len(sys.argv) == 4 else 15
 master, slave = pty.openpty()
 fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 400, 0, 0))
 child = subprocess.Popen([sys.argv[1], "tui", "--overview"], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
 chunks = []
-deadline = time.monotonic() + 15
+deadline = time.monotonic() + limit
 
 def settle(seconds):
+    # False once the terminal ended or the program left: nothing more will be drawn.
     end = min(time.monotonic() + seconds, deadline)
     while time.monotonic() < end:
         ready, _, _ = select.select([master], [], [], 0.05)
@@ -688,17 +758,26 @@ def settle(seconds):
             try:
                 chunk = os.read(master, 65536)
             except OSError:
-                return
+                return False
             if not chunk:
-                return
+                return False
             chunks.append(chunk)
         if child.poll() is not None:
-            return
+            return False
+    return True
 
-settle(0.5)
-for key in b"jwRqq":
-    os.write(master, bytes([key]))
-    settle(0.5)
+def wait_for(text):
+    # §REQ-003-test-isolation.6: in everything received, so no read boundary splits it.
+    while text.encode() not in b"".join(chunks):
+        if time.monotonic() >= deadline or not settle(0.05):
+            return False
+    return True
+
+loaded = wait_for(ready_text)
+if loaded:
+    for key in b"jwRqq":
+        os.write(master, bytes([key]))
+        settle(0.5)
 
 while time.monotonic() < deadline:
     ready, _, _ = select.select([master], [], [], 0.1)
@@ -719,6 +798,8 @@ except subprocess.TimeoutExpired:
     child.terminate()
     child.wait(timeout=2)
     status = 124
+    if ready_text.encode() not in b"".join(chunks):
+        sys.stderr.write('pty driver: the start screen never drew "%s" within %g s\n' % (ready_text, limit))
 os.close(master)
 sys.stdout.buffer.write(b"".join(chunks))
 sys.exit(status)
