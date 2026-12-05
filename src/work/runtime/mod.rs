@@ -271,23 +271,114 @@ const REFUSAL_CHARS: usize = 480;
 /// every other line is kept, in the order printed, and joined into one line
 /// held to [`REFUSAL_CHARS`], a cut marked `…`. A `warning:` line is not what
 /// was refused, so it is dropped while anything else remains, and read back
-/// only when the runner printed nothing else. Only the shape of what was
-/// printed is read, never a runner's own words (§REQ-001-boundary.5).
+/// only when the runner printed nothing else. A `help:` or `warning:` line the
+/// runner wrapped takes its continuation with it — the lines directly below,
+/// unframed and indented to where its words begin ([`Wrapped`]) — so each line
+/// is classified as printed, before its indentation is trimmed away. Only the
+/// shape of what was printed is read, never a runner's own words
+/// (§REQ-001-boundary.5).
 fn said(output: &str) -> String {
-    let (warnings, refused): (Vec<&str>, Vec<&str>) = output
-        .lines()
-        .map(|line| {
-            line.trim()
-                .trim_start_matches(['×', '│', '╰', '╭', '─', '┬', '├', '┤', '▶', '·', ' '])
-                .trim()
-        })
-        .filter(|line| !line.is_empty() && !line.starts_with("help:"))
-        .partition(|line| line.starts_with("warning:"));
+    let mut warnings: Vec<String> = Vec::new();
+    let mut refused: Vec<&str> = Vec::new();
+    let mut open: Option<Wrapped> = None;
+    for line in output.lines() {
+        if let Some(wrapped) = open.filter(|wrapped| wrapped.continued_by(line)) {
+            if let (Prefix::Warning, Some(warning)) = (wrapped.prefix, warnings.last_mut()) {
+                warning.push(' ');
+                warning.push_str(line.trim());
+            }
+            continue;
+        }
+        open = Wrapped::opened_by(line);
+        let words = words_of(line);
+        match open.map(|wrapped| wrapped.prefix) {
+            Some(Prefix::Help) => {}
+            Some(Prefix::Warning) => warnings.push(words.to_string()),
+            None if words.is_empty() => {}
+            None => refused.push(words),
+        }
+    }
     let read = match refused.is_empty() {
         true => warnings,
-        false => refused,
+        false => refused.into_iter().map(str::to_string).collect(),
     };
     crate::work::clamp(&read.join(" "), REFUSAL_CHARS)
+}
+
+/// The characters a pretty error report frames its lines with, which come off
+/// a line before it is read, and which end a wrapped line's continuation
+/// (§FS-005-dispatch.19.1).
+const FRAME: [char; 10] = ['×', '│', '╰', '╭', '─', '┬', '├', '┤', '▶', '·'];
+
+/// A line as printed with its indentation and frame taken off the front: where
+/// what it says begins (§FS-005-dispatch.19.1). Always a tail of `line`.
+fn unframed(line: &str) -> &str {
+    line.trim_start()
+        .trim_start_matches(|c: char| c == ' ' || FRAME.contains(&c))
+        .trim_start()
+}
+
+/// What a line says: unframed, and trimmed at both ends
+/// (§FS-005-dispatch.19.1).
+fn words_of(line: &str) -> &str {
+    unframed(line).trim_end()
+}
+
+/// The two prefixes a whole family of command-line tools shares, which say a
+/// line is not what was refused (§FS-005-dispatch.19.1).
+#[derive(Clone, Copy)]
+enum Prefix {
+    /// A way out for the reader: dropped.
+    Help,
+    /// A warning: read after everything else, or not at all.
+    Warning,
+}
+
+impl Prefix {
+    fn word(self) -> &'static str {
+        match self {
+            Prefix::Help => "help:",
+            Prefix::Warning => "warning:",
+        }
+    }
+}
+
+/// A `help:` or `warning:` line the runner may have wrapped onto the lines
+/// below it, and the column its own words begin at past the prefix
+/// (§FS-005-dispatch.19.1).
+#[derive(Clone, Copy)]
+struct Wrapped {
+    prefix: Prefix,
+    /// Counted in characters on the line as printed, since a frame ahead of the
+    /// prefix is several bytes to a character.
+    column: usize,
+}
+
+impl Wrapped {
+    /// The wrapped line `line` opens, if what it says starts with `help:` or
+    /// `warning:` (§FS-005-dispatch.19.1). `warning: travel …` has its words at
+    /// column 9, and `  help: list …` at column 8.
+    fn opened_by(line: &str) -> Option<Wrapped> {
+        let said = unframed(line);
+        let prefix = [Prefix::Help, Prefix::Warning]
+            .into_iter()
+            .find(|prefix| said.starts_with(prefix.word()))?;
+        let words = said[prefix.word().len()..].trim_start();
+        let column = line[..line.len() - words.len()].chars().count();
+        Some(Wrapped { prefix, column })
+    }
+
+    /// Whether `line`, directly below this one or below a line already
+    /// continuing it, carries the rest of it (§FS-005-dispatch.19.1): it is not
+    /// blank, the first thing on it is not part of a frame, and it is indented
+    /// at least to the column this line's words begin at.
+    fn continued_by(self, line: &str) -> bool {
+        let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+        match line.trim_start().chars().next() {
+            None => false,
+            Some(first) => !FRAME.contains(&first) && indent >= self.column,
+        }
+    }
 }
 
 /// How a surface names one of the runtime's verbs in a message — the bound

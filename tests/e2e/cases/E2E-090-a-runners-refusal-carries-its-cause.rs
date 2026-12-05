@@ -12,7 +12,10 @@
 //! own validation report, captured verbatim, to standard error and exits 1 —
 //! once bare, and once behind two warnings of the length the runtime prints
 //! under a real configuration, which arrive first because the runner's
-//! standard error is captured with its standard output.
+//! standard error is captured with its standard output. A third stub prints a
+//! warning the runtime wraps onto an indented second line ahead of a framed
+//! refusal: the line ephor prints opens with that refusal, and nothing of the
+//! warning's continuation stands in front of it.
 
 #[path = "../support.rs"]
 mod support;
@@ -32,6 +35,17 @@ Declare \"family\" to measure it; the measured families are claude-code, codex, 
 warning: agents.gmi declares no family, and 'gmi' is not a built-in agent, so its invocations \
 are not measured: each is charged the spend reserve as unmeasurable. Declare \"family\" to \
 measure it; the measured families are claude-code, codex, pi.\n";
+
+/// A warning the shipped runtime wraps itself, its second line indented to
+/// where the warning's own words begin, ahead of a framed refusal and the way
+/// out it offers — what a runner printed in agent-grounds/ephor#284. Spelled
+/// with `concat!` because a `\` line continuation would take the indentation.
+const WRAPPED_WARNING_AHEAD_OF_A_REFUSAL: &str = concat!(
+    "warning: travel for claude-code:opus now counts against 'plan.3'; it was\n",
+    "         counted against 'plan.1', which this plan no longer has\n",
+    "  × transition limit reached for Task plan.3: 12 of 12 edges spent\n",
+    "  help: raise the transition limit or finish the task by hand\n",
+);
 
 /// A world watching one matter, with an entry for a workflow the bound runner
 /// offers and refuses to instantiate, printing `printed` on standard error.
@@ -143,5 +157,22 @@ fn warnings_ahead_of_a_refused_lay_do_not_hide_its_cause() {
     assert!(
         line.contains("has invalid state"),
         "the refusal ephor prints must carry the runner's first problem past its warnings:\n{line}"
+    );
+}
+
+/// A warning the runner wrapped onto an indented line does not lead the
+/// refusal it was printed ahead of: the line ephor prints opens with the cause,
+/// and the warning's continuation — about another plan — is not on it.
+#[test]
+fn a_wrapped_warning_ahead_of_a_refused_lay_does_not_lead_its_cause() {
+    let world = refusing(WRAPPED_WARNING_AHEAD_OF_A_REFUSAL);
+    let line = refused_line(&world);
+    assert!(
+        line.contains("refused: transition limit reached for Task plan.3: 12 of 12 edges spent"),
+        "the refusal ephor prints must open with the runner's cause:\n{line}"
+    );
+    assert!(
+        !line.contains("counted against 'plan.1'"),
+        "nothing of the warning's continuation is read as the refusal:\n{line}"
     );
 }
