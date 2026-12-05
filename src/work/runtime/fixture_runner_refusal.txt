@@ -1,0 +1,16 @@
+  × -- VALIDATION ERROR ----------------------
+  │ in world/demo/fix/issue-803/panta/acmeforge-app-803-implement-1a2b3c4d
+
+  │ I validated this plan using the built-in default state machine, but found
+  │ a problem.
+
+  │ I found 2 problems:
+
+  │ 1. Task acmeforge-app-803-implement-1a2b3c4d.claim has invalid state
+  │ 'claim'. Allowed: [pending, completed]
+  │ 2. Task acmeforge-app-803-implement-1a2b3c4d.ticket has invalid state
+  │ 'supervising'. Allowed: [pending, completed]
+
+  │ I recommend fixing the problems above and running the command again.
+  help: fix the errors above, then re-check with: rhei validate <plan>
+

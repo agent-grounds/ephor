@@ -773,6 +773,10 @@ pub fn run(
 }
 
 #[cfg(test)]
+#[path = "refusal_tests.rs"]
+mod refusal_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
