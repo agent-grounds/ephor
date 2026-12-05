@@ -2261,7 +2261,7 @@ runtime can no longer vouch for
 [§DA-005-cancel-is-the-runtimes-move](../decisions/architectural/DA-005-cancel-is-the-runtimes-move.md#da-005-cancel-is-the-runtimes-move-cancelling-a-ticket-asks-the-runtime-and-never-rewrites-the-state-line)). So ephor asks the runtime for the
 transition, captured rather than watched, and what comes back is what the
 reader is told: the ticket cancelled, or the runtime's own refusal in its
-own sentence. It follows that with no runner bound cancelling is refused in
+own sentence ([§FS-005-dispatch.19.1](FS-005-dispatch.md#191-a-runners-refusal-is-read-back-whole-enough-to-carry-its-cause)). It follows that with no runner bound cancelling is refused in
 the workable rung's words like running is
 ([§FS-005-dispatch.14](FS-005-dispatch.md#14-who-does-the-work-is-chosen-and-defaulted-per-project)): the
 plan is still readable and hand-editable, and nobody is there to make the
@@ -2670,7 +2670,8 @@ a machine, sometimes settings — so what is about to be written is shown before
 it is, in the binding's own account of it beside ephor's own account of every
 input it answered and where the answer came from. A workflow that fails to be
 written leaves nothing behind, so the board is never given half of one to
-report on, and the refusal read back is the binding's own.
+report on, and the refusal read back is the binding's own, whole enough to
+carry its cause ([§FS-005-dispatch.19.1](FS-005-dispatch.md#191-a-runners-refusal-is-read-back-whole-enough-to-carry-its-cause)).
 
 **Repeating the same workflow action does not instantiate it again.** Before
 resolving a new destination or writing carried files, the shared action move
@@ -2716,6 +2717,58 @@ own into a work root, those settings are the root's from then on and govern
 every plan in it, ephor's tickets included: what changed is reported when it is
 written, because a workflow quietly re-answering how another workflow's agents
 run is exactly the kind of fact a watch exists to say out loud.
+
+### 19.1 A runner's refusal is read back whole enough to carry its cause
+
+A workflow the runner will not lay is the refusal this section promises to read
+back in the binding's own words. It is not the only one. A listing the runner
+could not give, a transition it will not make ([§FS-005-dispatch.16](FS-005-dispatch.md#16-work-that-should-not-go-on-is-cancelled-and-the-plan-says-so)), a project
+it will not make ([§FS-006-project-interface.7](FS-006-project-interface.md#7-the-projects-own-tasks-are-read-where-they-live)), a run it will not start
+([§FS-005-dispatch.20](FS-005-dispatch.md#20-a-run-of-the-runtime-starts-beneath-the-screen-and-is-watched-by-attaching)) and a gate it will not move ([§FS-005-dispatch.9.3](FS-005-dispatch.md#93-a-prepared-gate-is-answered-in-its-own-form)) all
+come back the same way: one message line, in the runner's own words. One rule
+reads that line out of what the runner printed, and it is the same rule on
+every one of those paths, because a refusal is worth reading only for its cause
+and the cause is wherever the runner put it.
+
+**The decoration comes off, and nothing else does.** A pretty error report
+wraps its sentences in a frame of box-drawing: a gutter, a corner, a bullet.
+The frame is not the refusal, so it is taken off. What it framed stays, every
+line in the order it was printed, joined into one line by single spaces. Blank
+lines are dropped, and so are lines that offer the reader a way out (`help:`):
+they say what to do next, not what was refused.
+
+**It is not cut to a number of lines.** Where the cause sits in what a runner
+prints is the runner's own layout. A report commonly opens with a frame of its
+own words, a heading and the place it was about, and says what is wrong only
+after that. A rule that kept the first few lines would keep that frame and drop
+the cause, and no count of lines is right for every runner. So every line that
+says anything is read.
+
+**One line is held to a budget, and a cut says it is one.** The same sentence
+reaches surfaces that hold a single line: a dispatch row, the screen's status
+line. So the joined words are cut at a budget of characters, on a character
+boundary and never inside one, and a line that was cut ends in `…`, which tells
+the reader the runner said more than the line carries. A refusal that fits the
+budget is carried whole, with no mark. The budget is wide enough to carry a
+report's opening frame together with its first cause. It is a property of a
+message line, not of any runner, and it stays narrow enough that one refusal is
+still one line a person reads rather than a report pasted into a row.
+
+**A warning printed ahead of the refusal does not displace it.** What a runner
+writes to standard error is captured with what it writes to standard output, so
+warnings it printed on the way to refusing arrive first. A line that calls
+itself a warning (`warning:`) is never read ahead of anything else the runner
+said: it is read after the rest, or not at all while anything else remains. A
+runner that printed nothing but warnings has those warnings read back, because
+then they are all it said.
+
+**The rule knows no runner.** It reads the shape of what was printed: the
+frame, the blank lines, and the `help:` and `warning:` prefixes that a whole
+family of command-line tools shares. It never reads a runner's own words. No
+runtime's banner, heading or phrase is matched to skip the frame or to find
+the cause, outside that runtime's adapter or inside it ([§REQ-001-boundary.5](../requirements/REQ-001-boundary.md#5-no-product-literal-outside-its-adapter)).
+A refusal that printed nothing at all is still told by its exit, in the
+summons's own words.
 
 ## 20. A run of the runtime starts beneath the screen, and is watched by attaching
 

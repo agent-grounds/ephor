@@ -449,6 +449,10 @@ path = "tests/e2e/cases/E2E-088-the-screen-says-what-it-reads.rs"
 name = "e2e_089_a_paused_run_says_what_it_waits_on"
 path = "tests/e2e/cases/E2E-089-a-paused-run-says-what-it-waits-on.rs"
 
+[[test]]
+name = "e2e_090_a_runners_refusal_carries_its_cause"
+path = "tests/e2e/cases/E2E-090-a-runners-refusal-carries-its-cause.rs"
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
