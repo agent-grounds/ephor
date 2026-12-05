@@ -798,6 +798,101 @@ mod tests {
         );
     }
 
+    /// A listing whose `runs --json` prints `printed` on stderr and exits
+    /// `code`, from a stub runner.
+    #[cfg(unix)]
+    fn refusing(dir: &Path, printed: &str, code: i32) -> WorkConfig {
+        use std::os::unix::fs::PermissionsExt;
+        let said = dir.join("runs-refusal");
+        fs::write(&said, printed).unwrap();
+        let runner = dir.join("runtime-stub");
+        let script = format!("#!/bin/sh\ncat '{}' >&2\nexit {code}\n", said.display());
+        fs::write(&runner, script).unwrap();
+        fs::set_permissions(&runner, fs::Permissions::from_mode(0o755)).unwrap();
+        // Executed by path, so wait out `ETXTBSY` from another thread's fork.
+        crate::seams::summons::settle_executable(&runner);
+        WorkConfig {
+            runner: Some(runner.display().to_string()),
+            ..WorkConfig::default()
+        }
+    }
+
+    /// The forced recovery the shipped runtime refused `runs --json` over, as
+    /// its framed text report and as the error document it answers `--json`
+    /// with, both verbatim but for the workspace's path; and the cause each
+    /// must still carry once read back, its wrapped second line included.
+    const RUNS_REPORT: &str = include_str!("fixture_runs_refusal.txt");
+    const RUNS_DOCUMENT: &str = include_str!("fixture_runs_refusal.json");
+    const RUNS_CAUSE: &str =
+        "forced recovery pending: ? ? -> ?; marker /work/demo/panta/.rhei/forced-recovery.json";
+    const RUNS_WAY_OUT: &str = "inspect the diagnostic output";
+
+    /// A listing the runtime could not give refuses the check, in the
+    /// runtime's own words read back by the one rule every refusal is: one
+    /// line carrying the cause, its frame and its way out left behind
+    /// (§FS-005-dispatch.36.3, §FS-005-dispatch.19.1).
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "red until #283: the live-run check reads a framed refusal through the shared rule; implement removes this"]
+    fn a_listing_refused_with_a_framed_report_reads_back_one_line_carrying_its_cause() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = vec![tmp.path().join("panta")];
+        let config = refusing(tmp.path(), RUNS_REPORT, 1);
+        let refused = listed_live(&config, &roots).expect("a listing that failed refuses");
+        assert_eq!(refused.root, roots[0]);
+        crate::work::runtime::refusal_tests::assert_read_back(
+            &refused.says,
+            RUNS_CAUSE,
+            RUNS_WAY_OUT,
+        );
+    }
+
+    /// Under `--json` the runtime refuses with an error document, and the
+    /// check reads its sentence, never the document itself
+    /// (§FS-005-dispatch.19.1).
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "red until #283: the live-run check reads an error document's sentence; implement removes this"]
+    fn a_listing_refused_with_an_error_document_reads_back_its_sentence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = vec![tmp.path().join("panta")];
+        let config = refusing(tmp.path(), RUNS_DOCUMENT, 1);
+        let refused = listed_live(&config, &roots).expect("a listing that failed refuses");
+        assert_eq!(refused.root, roots[0]);
+        crate::work::runtime::refusal_tests::assert_read_back(
+            &refused.says,
+            RUNS_CAUSE,
+            RUNS_WAY_OUT,
+        );
+    }
+
+    /// A listing that failed having printed nothing is told by its exit
+    /// status, never by a line that names who spoke and has nothing after it
+    /// (§FS-005-dispatch.19.1).
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "red until #283: a silent failed listing is told by its exit status; implement removes this"]
+    fn a_listing_refused_with_nothing_printed_is_told_by_its_exit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = vec![tmp.path().join("panta")];
+        let config = refusing(tmp.path(), "", 47);
+        let refused = listed_live(&config, &roots).expect("a listing that failed refuses");
+        assert_eq!(refused.root, roots[0]);
+        let says = refused.says.trim_end();
+        assert_eq!(says.lines().count(), 1, "a refusal is one line:\n{says}");
+        assert!(
+            !says.ends_with(':'),
+            "a refusal does not trail off after naming who spoke:\n{says}"
+        );
+        let told = says
+            .replace(config.runner.as_deref().unwrap(), "")
+            .replace(&roots[0].display().to_string(), "");
+        assert!(
+            told.contains("47"),
+            "a refusal that printed nothing is told by its exit status:\n{says}"
+        );
+    }
+
     /// A run whose registry entry could not be read names no plan, so it is
     /// undecided for every root and refuses, quoting the line
     /// (§FS-005-dispatch.36.3).

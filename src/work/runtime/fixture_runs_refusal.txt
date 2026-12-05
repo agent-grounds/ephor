@@ -1,0 +1,5 @@
+  × forced recovery pending: ? ? -> ?; marker
+  │ /work/demo/panta/.rhei/forced-recovery.json
+  │ rhei recover /work/demo/panta
+  help: inspect the diagnostic output and retry the command
+

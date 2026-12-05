@@ -288,3 +288,40 @@ fn a_line_indented_short_of_a_warnings_words_is_read() {
         format!("warning: travel for claude-code:opus now counts against 'plan.3'\n  {CAUSE}\n");
     assert_eq!(said(&printed), CAUSE);
 }
+
+/// Holds one surface's refusal to the rule, as the reader of that surface meets
+/// it (§FS-005-dispatch.19.1): one line that carries `cause`, with no frame
+/// glyph, no `warning:`, no way out the runner offered (`help:`, or `way_out`'s
+/// own words), none of an error document's braces or keys, and the runner's
+/// words from `cause` on within the budget. Every path the rule reads is held to
+/// this one shape, so no path reads a refusal its own way (agent-grounds/ephor#283).
+pub(super) fn assert_read_back(line: &str, cause: &str, way_out: &str) {
+    let lines = line.lines().count();
+    assert_eq!(lines, 1, "a refusal is one line, not {lines}:\n{line}");
+    let Some(at) = line.find(cause) else {
+        panic!("the refusal must carry its cause `{cause}`:\n{line}");
+    };
+    for glyph in ['×', '│', '╭', '╰', '─'] {
+        assert!(
+            !line.contains(glyph),
+            "the report's frame ({glyph}) is not the refusal:\n{line}"
+        );
+    }
+    assert!(
+        !line.contains("warning:"),
+        "a warning is not what was refused:\n{line}"
+    );
+    assert!(
+        !line.contains("help:") && !line.contains(way_out),
+        "the way out the runner offered is not what was refused:\n{line}"
+    );
+    assert!(
+        !line.contains('{') && !line.contains("\"help\"") && !line.contains("\"message\""),
+        "an error document is read for its sentence, never pasted whole:\n{line}"
+    );
+    let words = line[at..].chars().count();
+    assert!(
+        words <= REFUSAL_CHARS,
+        "the runner's words are held to the budget of {REFUSAL_CHARS}, not {words}:\n{line}"
+    );
+}

@@ -1,0 +1,6 @@
+warning: agents.agy declares no family, and 'agy' is not a built-in agent, so its invocations are not measured: each is charged the spend reserve as unmeasurable. Declare "family" to measure it; the measured families are claude-code, codex, pi.
+warning: agents.claude declares no family, and 'claude' is not a built-in agent, so its invocations are not measured: each is charged the spend reserve as unmeasurable. Declare "family" to measure it; the measured families are claude-code, codex, pi.
+  × conflict: Task inbox.2 is in state 'apply', expected 'vetting'
+  help: someone moved the task since you looked. Re-read its current state
+        with: rhei list <plan>
+
