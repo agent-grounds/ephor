@@ -168,7 +168,7 @@ pub fn cancel(
     if answer.is_done() {
         return Ok(());
     }
-    let said = said(answer.output.as_deref().unwrap_or(""));
+    let said = refusal_in(answer.output.as_deref().unwrap_or(""));
     Err(crate::error::EphorError::Command(match said.is_empty() {
         true => format!(
             "{} refused: {}",
@@ -243,7 +243,7 @@ pub fn init(config: &crate::work::recipe::WorkConfig, dir: &Path) -> Initialized
     match answer {
         Ok(answer) if answer.is_done() => Initialized::Project,
         Ok(answer) => {
-            let said = said(answer.output.as_deref().unwrap_or(""));
+            let said = refusal_in(answer.output.as_deref().unwrap_or(""));
             Initialized::Refused(match said.is_empty() {
                 true => format!(
                     "{} refused: {}",
@@ -379,6 +379,16 @@ impl Wrapped {
             Some(first) => !FRAME.contains(&first) && indent >= self.column,
         }
     }
+}
+
+/// A runner's refusal out of what it printed, by the one rule every refusal
+/// path reads it with (§FS-005-dispatch.19.1): the sentence of the error
+/// document it printed, where it printed one, and the printed lines otherwise,
+/// each read back by [`said`]. On printed text with no such document it is
+/// exactly [`said`]. Empty only where the runner said nothing, which the caller
+/// then tells by how the runner ended.
+fn refusal_in(printed: &str) -> String {
+    launcher_refusal(printed).unwrap_or_else(|| said(printed))
 }
 
 /// How a surface names one of the runtime's verbs in a message — the bound
@@ -660,8 +670,8 @@ pub fn start_detached(
     // The launcher's own diagnostic, which is the child's: an invalid plan, a
     // held lock and an unresolvable hand all fail here (§FS-005-dispatch.20).
     // Its error envelope first, since under `--json` that is where it puts the
-    // sentence; the printed lines otherwise.
-    let said = launcher_refusal(printed).unwrap_or_else(|| said(printed));
+    // sentence; the printed lines otherwise (§FS-005-dispatch.19.1).
+    let said = refusal_in(printed);
     Err(crate::error::EphorError::Command(match said.is_empty() {
         true => format!("{} refused: {}", label(config), answer.refusal(DETACH_VERB)),
         false => format!("{} refused: {said}", label(config)),

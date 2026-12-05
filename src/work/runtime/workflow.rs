@@ -27,7 +27,7 @@ use crate::error::{EphorError, Result};
 use crate::seams::summons::{self, quote, Mode, Site, Summons};
 use crate::work::recipe::WorkConfig;
 
-use super::{runner, said};
+use super::{refusal_in, runner};
 
 /// The verb this fills, for messages.
 pub const VERB: &str = "work.workflows";
@@ -226,9 +226,9 @@ pub fn offered(config: &WorkConfig, at: &Path) -> Result<Offered> {
     )
     .map_err(|err| EphorError::Command(format!("workflow listing failed: {err}")))?;
     if !answer.is_done() {
-        let refusal = said(answer.errors.as_deref().unwrap_or(""));
+        let refusal = refusal_in(answer.errors.as_deref().unwrap_or(""));
         let refusal = match refusal.is_empty() {
-            true => said(answer.output.as_deref().unwrap_or("")),
+            true => refusal_in(answer.output.as_deref().unwrap_or("")),
             false => refusal,
         };
         return Err(EphorError::Command(match refusal.is_empty() {
@@ -503,7 +503,7 @@ pub fn lay(
     if answer.is_done() {
         return Ok(answer.output.unwrap_or_default());
     }
-    let said = said(answer.output.as_deref().unwrap_or(""));
+    let said = refusal_in(answer.output.as_deref().unwrap_or(""));
     Err(EphorError::Command(match said.is_empty() {
         true => format!(
             "{} {} refused: {}",

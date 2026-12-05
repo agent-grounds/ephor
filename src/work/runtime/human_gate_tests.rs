@@ -206,7 +206,6 @@ fn human_gate_transition_keeps_expected_state_machine_reason_and_runtime_refusal
 /// same transition, so the command line, the review API and the gate screen all
 /// read it alike (§FS-005-dispatch.9.1).
 #[test]
-#[ignore = "red until #283: the owner transition reads the runner's refusal through the shared rule; implement removes this"]
 fn an_owner_transition_the_runtime_refuses_reads_back_one_line_carrying_its_cause() {
     let world = World::new();
     let gate = world.review().gates.remove(0);
@@ -242,7 +241,6 @@ fn an_owner_transition_the_runtime_refuses_reads_back_one_line_carrying_its_caus
 /// the reader is told its sentence, whole, never the document itself
 /// (§FS-005-dispatch.19.1, §FS-005-dispatch.9.1).
 #[test]
-#[ignore = "red until #283: a refused review read reads the error document's sentence; implement removes this"]
 fn a_review_read_the_runtime_refuses_with_an_error_document_reads_back_its_sentence() {
     let world = World::new();
     std::fs::write(world.dir.path().join("states-refusal"), STATES_REFUSAL).unwrap();
