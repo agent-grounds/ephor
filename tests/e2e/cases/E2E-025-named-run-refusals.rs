@@ -521,6 +521,106 @@ fn issue_210_the_pty_driver_keeps_a_clean_exit_that_closes_its_terminal_first() 
     );
 }
 
+/// The text the pty driver waits for before its first key
+/// (§REQ-003-test-isolation.6): a token of the start screen's header,
+/// ` ephor stream (<mode>)`, which `tui --overview` draws in its first frame
+/// whatever the world holds and the loading frame never draws. It is the word
+/// alone because the loading frame's header already says ` ephor`, so a
+/// renderer that writes only the cells that changed writes `stream` without it.
+#[cfg(unix)]
+const START_SCREEN: &str = "stream";
+
+/// A stand-in for `ephor tui` that loads, as §FS-019-waiting.5.1 says it does:
+/// it enters raw mode, draws a loading line in ephor's words, and for two
+/// seconds reads and drops every key, including any typed into the terminal
+/// before it got there; a `q` in that time quits it with success. Then it
+/// draws the start screen's header and, like `LINGERING_TUI`, echoes each key
+/// and exits 0 after the second `q`. How long it loads is its own and not the
+/// machine's, so a driver that types into the load is caught on any machine.
+/// Run with anything other than `tui --overview`, as `settle` runs it, it
+/// exits at once.
+#[cfg(unix)]
+const LOADING_TUI: &str = r#"#!/usr/bin/env python3
+import os, select, sys, termios, time, tty
+if sys.argv[1:] != ["tui", "--overview"]:
+    sys.exit(2)
+tty.setraw(0, termios.TCSANOW)
+os.write(1, "\x1b[2J\x1b[H ephor\r\n Reading the registry…".encode())
+loaded = time.monotonic() + 2.0
+while True:
+    left = loaded - time.monotonic()
+    if left <= 0:
+        break
+    ready, _, _ = select.select([0], [], [], left)
+    if ready:
+        key = os.read(0, 1)
+        if not key:
+            os._exit(3)
+        if key in (b"q", b"\x03"):
+            os._exit(0)
+os.write(1, b"\x1b[2J\x1b[H ephor stream (unread)")
+quits = 0
+while quits < 2:
+    key = os.read(0, 1)
+    if not key:
+        os._exit(3)
+    os.write(1, b"\r\nkey " + key)
+    if key == b"q":
+        quits += 1
+os._exit(0)
+"#;
+
+/// The pty driver types nothing until the interface has loaded
+/// (§REQ-003-test-isolation.6, agent-grounds/ephor#279). `ephor tui` drops
+/// every key but `q` and `ctrl-c` while its session loads
+/// (§FS-019-waiting.5.1), and on a loaded machine the load outlasted the
+/// driver's fixed half-second settle, so `j`, `w` and `R` were dropped, the
+/// work screen never opened, and
+/// `issue_90_cli_and_work_screen_render_the_same_root_refusal` read the feed
+/// screen instead. The stand-in loads for two seconds on any machine; the
+/// driver is told the start screen's text and must wait for it, so all five
+/// of `jwRqq` reach the loaded screen and the stand-in's exit 0 comes back.
+#[cfg(unix)]
+#[test]
+#[ignore = "red until #279: the pty driver types into the loading frame, so the keys meant for the start screen are dropped; implement removes this"]
+fn issue_279_the_pty_driver_types_nothing_until_the_interface_has_loaded() {
+    let world = World::new();
+    let tui = world.stub("loading-tui", LOADING_TUI);
+    settle(&tui);
+
+    let started = std::time::Instant::now();
+    let driven = Command::new("python3")
+        .arg("-c")
+        .arg(PTY_DRIVER)
+        .arg(&tui)
+        .arg(START_SCREEN)
+        .output()
+        .expect("drive the loading stand-in through a pseudo-terminal");
+    let took = started.elapsed();
+    let transcript = String::from_utf8_lossy(&driven.stdout);
+    let taken = transcript
+        .split_once(START_SCREEN)
+        .map_or(0, |(_, after)| after.matches("key ").count());
+
+    assert_eq!(
+        taken,
+        5,
+        "the stand-in took {taken} of `jwRqq` after it loaded: the driver typed into the \
+         loading frame, which drops every key but `q` (§FS-019-waiting.5.1), instead of \
+         waiting for {START_SCREEN:?}:\n{transcript}\n{}",
+        stderr(&driven)
+    );
+    assert_eq!(
+        driven.status.code(),
+        Some(0),
+        "the driver reported {:?} after {:.1}s for a stand-in that loaded in 2 s and exited 0:\n\
+         {transcript}\n{}",
+        driven.status.code(),
+        took.as_secs_f64(),
+        stderr(&driven)
+    );
+}
+
 /// Run `jwRqq` through a real pseudo-terminal: down to the project, open its
 /// work, press the run key, then leave both screens. Each key waits out a
 /// fixed settle window first, so a slower renderer (seen under load on the

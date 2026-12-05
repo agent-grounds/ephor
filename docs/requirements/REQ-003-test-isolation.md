@@ -164,3 +164,28 @@ operations retain their specified behavior. Regression coverage exercises both
 actual fixture constructors and their runner operations under controlled
 contention, with probe inertness checked separately. Linux-specific contention
 instrumentation may be platform-gated; ordinary gate assertions remain portable.
+
+## 6. A terminal case types nothing until the interface has loaded
+
+A test that drives `ephor tui` on a pseudo-terminal types its first key only
+once the start screen is drawn. It waits for text that the loaded start screen
+always draws in its first frame, whatever the world holds, and that the
+loading frame never draws: a header token, not a row. The wait is bounded by
+the driver's own deadline, and a deadline that comes first ends the case with
+one line naming the text it waited for, so a load that never ends reads as
+that and not as a screen that showed the wrong thing.
+
+A fixed settle from spawn is pacing, not a readiness wait. How long the
+session takes to load belongs to the machine the suite runs on, and a key
+typed while it loads is dropped by design, because nothing is on the screen
+to act on yet ([§FS-019-waiting.5.1](../functional-spec/FS-019-waiting.md#51-the-interface-is-on-the-screen-before-it-reads-anything)). A driver that counts on a fixed settle
+outlasting the load passes on an idle machine and fails under a loaded
+pre-commit hook: the two verdicts this law rules out. Once the start
+screen is drawn the session keeps what is typed ahead of it, so the settles
+between later keys stay what they were: room for one redraw before the next
+key lands.
+
+The drivers in `tests/e2e/monitors_screen.py`, `tests/e2e/cache_snapshot.py`,
+`tests/integration/standing_tui.py` and E2E-027 already wait for a loaded screen
+before their first key. The rule is written down so the next driver is held to
+it, and a driver pinned against a stand-in is pinned against one that loads.
