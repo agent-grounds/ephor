@@ -148,9 +148,10 @@ pub fn cancel_command(
 
 /// Ask the runner to move one ticket into the abandonment state, from the
 /// work root, captured (§FS-005-dispatch.16). `Ok` is the ticket cancelled;
-/// `Err` is the runner's own refusal in its own first words — what it printed
-/// is what the reader is told, since ephor neither works around it nor knows
-/// better (§DA-005-cancel-is-the-runtimes-move).
+/// `Err` is the runner's own refusal in its own words, read back whole enough
+/// to carry its cause (§FS-005-dispatch.19.1) — what it printed is what the
+/// reader is told, since ephor neither works around it nor knows better
+/// (§DA-005-cancel-is-the-runtimes-move).
 pub fn cancel(
     config: &crate::work::recipe::WorkConfig,
     root: &Path,
@@ -256,11 +257,24 @@ pub fn init(config: &crate::work::recipe::WorkConfig, dir: &Path) -> Initialized
     }
 }
 
-/// The runner's own words out of what it printed: the first two lines that
-/// say anything, with the box-drawing a pretty error report wraps them in
-/// stripped, joined into one sentence a message line can carry.
+/// How many characters of a runner's refusal one message line carries
+/// (§FS-005-dispatch.19.1). A captured validation report puts its first cause
+/// at character 326, behind its heading, its place and a sentence of preamble;
+/// a real plan's absolute path and longer task ids push that to about 400, so
+/// this carries the cause with room to spare, and still cuts a report of many
+/// problems long before the line reads as a report pasted into a row.
+const REFUSAL_CHARS: usize = 480;
+
+/// The runner's own words out of what it printed, read back whole enough to
+/// carry its cause (§FS-005-dispatch.19.1). The box-drawing a pretty error
+/// report wraps them in comes off; blank lines and `help:` lines are dropped;
+/// every other line is kept, in the order printed, and joined into one line
+/// held to [`REFUSAL_CHARS`], a cut marked `…`. A `warning:` line is not what
+/// was refused, so it is dropped while anything else remains, and read back
+/// only when the runner printed nothing else. Only the shape of what was
+/// printed is read, never a runner's own words (§REQ-001-boundary.5).
 fn said(output: &str) -> String {
-    output
+    let (warnings, refused): (Vec<&str>, Vec<&str>) = output
         .lines()
         .map(|line| {
             line.trim()
@@ -268,9 +282,12 @@ fn said(output: &str) -> String {
                 .trim()
         })
         .filter(|line| !line.is_empty() && !line.starts_with("help:"))
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .partition(|line| line.starts_with("warning:"));
+    let read = match refused.is_empty() {
+        true => warnings,
+        false => refused,
+    };
+    crate::work::clamp(&read.join(" "), REFUSAL_CHARS)
 }
 
 /// How a surface names one of the runtime's verbs in a message — the bound
@@ -899,15 +916,12 @@ mod tests {
         );
     }
 
-    /// What the runner printed comes back as its own sentence, unwrapped from
-    /// the report decoration and cut to what a message line can carry.
+    /// A runner that printed nothing but blank lines said nothing, so the
+    /// caller tells the refusal by its exit instead (§FS-005-dispatch.19.1).
+    /// How a refusal that did say something is read back is pinned in
+    /// `refusal_tests`.
     #[test]
-    fn the_runners_refusal_is_read_back_in_its_own_words() {
-        let printed = "  × Task item.fix-gate-1 cannot leave state collect.\n  │ Missing required output artifact: failures\n  │ (runtime/ephor/item.fix-gate-1.failures.md)\n  help: the state's work is not finished until that file exists.\n";
-        assert_eq!(
-            said(printed),
-            "Task item.fix-gate-1 cannot leave state collect. Missing required output artifact: failures"
-        );
+    fn a_runner_that_printed_only_blank_lines_said_nothing() {
         assert_eq!(said("\n   \n"), "");
     }
 
@@ -1003,7 +1017,8 @@ mod tests {
     /// A launcher that refused says so in its own error envelope, and that
     /// sentence is what the reader is told (§FS-005-dispatch.20): an invalid
     /// plan, a held lock and an unresolvable hand all fail there, as loudly as
-    /// they do in the foreground.
+    /// they do in the foreground. Every line of it that says anything is read,
+    /// so the cause after the report's heading is carried (§FS-005-dispatch.19.1).
     #[test]
     fn the_launchers_own_diagnostic_is_the_refusal() {
         let envelope = concat!(
@@ -1016,7 +1031,8 @@ mod tests {
         let said = launcher_refusal(envelope).expect("it said why");
         assert_eq!(
             said,
-            "the run exited before it started (exit status 1): failed to parse state machine"
+            "the run exited before it started (exit status 1): failed to parse state machine \
+             'states.yaml': missing field `version`"
         );
         // Nothing shaped like an envelope is nothing to lift: the printed
         // lines answer instead.

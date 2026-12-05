@@ -345,8 +345,9 @@ fn ticket_args(sub: &str, gate: &Gate) -> Vec<String> {
     args
 }
 
-/// The runner's own sentence for a summons that did not answer as asked: the
-/// first meaningful lines of what it said, standard error first.
+/// The runner's own sentence for a summons that did not answer as asked: what
+/// it said, read back whole enough to carry its cause (§FS-005-dispatch.19.1),
+/// from standard error first and from standard output where that said nothing.
 fn sentence(config: &WorkConfig, verb: &str, answer: &Answer) -> EphorError {
     let said = [answer.errors.as_deref(), answer.output.as_deref()]
         .into_iter()

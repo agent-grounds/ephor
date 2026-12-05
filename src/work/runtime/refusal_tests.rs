@@ -55,7 +55,6 @@ fn report_of(count: usize) -> String {
 /// first two lines that say anything kept the frame and dropped every problem
 /// (agent-grounds/ephor#278).
 #[test]
-#[ignore = "red until #278: said() keeps two lines, the report's heading and place, and drops every problem; implement removes this"]
 fn a_refusal_carries_its_first_cause_past_the_reports_own_frame() {
     let said = said(REPORT);
     assert!(
@@ -70,7 +69,6 @@ fn a_refusal_carries_its_first_cause_past_the_reports_own_frame() {
 /// reads the shape of what was printed and never a runner's own phrases
 /// (§REQ-001-boundary.5).
 #[test]
-#[ignore = "red until #278: said() keeps two lines, so any runner's heading and place crowd out its cause; implement removes this"]
 fn the_rule_reads_any_runners_frame_alike() {
     let printed = "  × == PLAN REFUSED ==\n  │ at work/plans/demo\n  │\n  \
                    │ the plan names a stage no machine declares: 'review'\n";
@@ -85,7 +83,6 @@ fn the_rule_reads_any_runners_frame_alike() {
 /// its standard error is captured with its standard output; they are never
 /// read ahead of the refusal, so they cannot take its place.
 #[test]
-#[ignore = "red until #278: said() keeps two lines, so two leading warnings displace the whole refusal; implement removes this"]
 fn warnings_printed_ahead_of_a_refusal_do_not_displace_it() {
     let said = said(&format!("{WARNINGS}{REPORT}"));
     assert!(
@@ -113,7 +110,6 @@ fn a_runner_that_printed_only_warnings_has_them_read_back() {
 /// Every line that says anything is read: a refusal within the budget comes
 /// back whole, in the order printed, with nothing marked as cut.
 #[test]
-#[ignore = "red until #278: said() drops a refusal's third line though the line has room for it; implement removes this"]
 fn a_refusal_is_not_cut_to_a_number_of_lines() {
     let printed = "  × Task item.fix-gate-1 cannot leave state collect.\n  │ Missing required output artifact: failures\n  │ (runtime/ephor/item.fix-gate-1.failures.md)\n  help: the state's work is not finished until that file exists.\n";
     assert_eq!(
@@ -129,7 +125,6 @@ fn a_refusal_is_not_cut_to_a_number_of_lines() {
 /// cause. The number is the implementation's; that it is a fixed budget a
 /// person can read in one line, and that the cut is marked, is the contract.
 #[test]
-#[ignore = "red until #278: said() cuts at two lines and never marks the cut; implement removes this"]
 fn a_long_refusal_is_one_line_cut_at_the_budget_and_marked() {
     let printed = report_of(16);
     let whole = printed
@@ -167,7 +162,6 @@ fn a_long_refusal_is_one_line_cut_at_the_budget_and_marked() {
 /// The cut falls between characters, never inside one, whatever the runner
 /// wrote in.
 #[test]
-#[ignore = "red until #278: said() never cuts, so a refusal past the budget is neither cut nor marked; implement removes this"]
 fn a_cut_falls_on_a_character_boundary() {
     let printed = "× ".to_string() + &"Ünïcödé — ✓ 計画は拒否されました。\n".repeat(200);
     let said = said(&printed);

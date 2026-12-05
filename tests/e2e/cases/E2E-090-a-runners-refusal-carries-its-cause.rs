@@ -125,7 +125,6 @@ fn refused_line(world: &World) -> String {
 /// The report's heading and place come first; the line ephor prints carries
 /// the problem after them.
 #[test]
-#[ignore = "red until #278: work lay prints the report's heading and place and drops every problem; implement removes this"]
 fn a_refused_lay_names_the_runners_first_problem() {
     let world = refusing(REPORT);
     let line = refused_line(&world);
@@ -138,7 +137,6 @@ fn a_refused_lay_names_the_runners_first_problem() {
 /// Two warnings ahead of the report do not take the refusal's place on the
 /// line.
 #[test]
-#[ignore = "red until #278: work lay prints the two leading warnings and drops the refusal; implement removes this"]
 fn warnings_ahead_of_a_refused_lay_do_not_hide_its_cause() {
     let world = refusing(&format!("{WARNINGS}{REPORT}"));
     let line = refused_line(&world);
