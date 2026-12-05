@@ -26,6 +26,7 @@ case "$1" in
         cat listing.json ;;
       show)
         printf '%s\n' "$@" > show-invocation
+        [ -f show-refusal ] && { cat show-refusal >&2; exit 1; }
         if [ -f no-brief ]; then echo 'review.1 is in accepted, which is not a gate' >&2; exit 1; fi
         cat brief.json ;;
       answer)
@@ -376,6 +377,32 @@ fn a_root_is_listed_once_in_the_runners_own_words() {
     .unwrap();
     let err = list(&world.config, world.root()).unwrap_err();
     assert!(err.to_string().contains("version 2"), "{err}");
+}
+
+/// A gate verb asks for a document, so a runner refuses it with one: an error
+/// document whose `error.message` is the sentence. The reader is told that
+/// sentence by the one rule every runner's refusal is read by, never the
+/// document with its way out (§FS-005-dispatch.19.1).
+#[test]
+#[ignore = "red until #283: a gate verb's refusal reads the error document's sentence; implement removes this"]
+fn a_gate_verb_refused_with_an_error_document_reads_back_its_sentence() {
+    let world = World::new(false);
+    let review = world.review();
+    let gate = &review.gates[0];
+    std::fs::write(
+        world.root().join("show-refusal"),
+        concat!(
+            "{\"error\":{\"help\":\"list the gates again, then show one of them\",",
+            "\"message\":\"review.1 is in accepted,\\nwhich is not a gate\"}}\n"
+        ),
+    )
+    .unwrap();
+    let error = show(&world.config, gate).unwrap_err().to_string();
+    crate::work::runtime::refusal_tests::assert_read_back(
+        &error,
+        "review.1 is in accepted, which is not a gate",
+        "list the gates again",
+    );
 }
 
 /// The guide's schemas are the runner's, printed as it gave them; a runner

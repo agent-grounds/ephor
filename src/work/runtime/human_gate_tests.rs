@@ -1,7 +1,17 @@
 //! Gate choices, local materials and refused moves (§FS-005-dispatch.9.1).
 
 use super::*;
+use crate::work::runtime::refusal_tests::assert_read_back;
 use std::os::unix::fs::PermissionsExt;
+
+/// What the shipped runtime printed, verbatim, refusing a transition of a gate
+/// someone else had moved since the review read it: two warnings about its own
+/// configuration, then the framed conflict, then a way out wrapped over two lines.
+const TRANSITION_REFUSAL: &str = include_str!("fixture_transition_refusal.txt");
+
+/// What the shipped runtime printed, verbatim, refusing `states --json` for a
+/// plan that is not there: the one-line error document it answers `--json` with.
+const STATES_REFUSAL: &str = include_str!("fixture_states_refusal.json");
 
 struct World {
     dir: tempfile::TempDir,
@@ -20,9 +30,11 @@ impl World {
 # §REQ-003-test-isolation.5: a no-argument readiness probe must not write evidence.
 [ "$#" -eq 0 ] && exit 0
 if [ "$1" = states ]; then
+    [ -f states-refusal ] && { cat states-refusal >&2; exit 1; }
     cat machine.json
 else
     printf '%s\n' "$@" > invocation
+    [ -f transition-refusal ] && { cat transition-refusal >&2; exit 1; }
     if [ -f refuse ]; then
         echo 'callback refused: proposal changed' >&2
         exit 1
@@ -184,6 +196,73 @@ fn human_gate_transition_keeps_expected_state_machine_reason_and_runtime_refusal
             .state
             .as_deref(),
         Some("waiting")
+    );
+}
+
+/// A move the runtime refuses for the gate's owner is read back by the one rule
+/// every runner's refusal is (§FS-005-dispatch.19.1): the warnings printed
+/// ahead of the conflict, its frame and its way out do not reach the reader,
+/// and the conflict does, on one line. The review surface moves the gate by the
+/// same transition, so the command line, the review API and the gate screen all
+/// read it alike (§FS-005-dispatch.9.1).
+#[test]
+#[ignore = "red until #283: the owner transition reads the runner's refusal through the shared rule; implement removes this"]
+fn an_owner_transition_the_runtime_refuses_reads_back_one_line_carrying_its_cause() {
+    let world = World::new();
+    let gate = world.review().gates.remove(0);
+    std::fs::write(
+        world.dir.path().join("transition-refusal"),
+        TRANSITION_REFUSAL,
+    )
+    .unwrap();
+    let conflict = "conflict: Task inbox.2 is in state 'apply', expected 'vetting'";
+    let way_out = "someone moved the task since you looked";
+
+    let error = transition(&world.config, &gate, "accepted", "Looks fine").unwrap_err();
+    assert_read_back(&error.to_string(), conflict, way_out);
+
+    let session = crate::api::Session {
+        work_config: world.config.clone(),
+        ..Default::default()
+    };
+    let error = session
+        .transition_work(
+            &world.item(),
+            "review.1",
+            "waiting",
+            "accepted",
+            "Looks fine",
+        )
+        .unwrap_err();
+    assert_read_back(&error.to_string(), conflict, way_out);
+}
+
+/// A gate's machine the runtime will not give the review is read back by the
+/// same rule: under `--json` the runtime refuses with an error document, and
+/// the reader is told its sentence, whole, never the document itself
+/// (§FS-005-dispatch.19.1, §FS-005-dispatch.9.1).
+#[test]
+#[ignore = "red until #283: a refused review read reads the error document's sentence; implement removes this"]
+fn a_review_read_the_runtime_refuses_with_an_error_document_reads_back_its_sentence() {
+    let world = World::new();
+    std::fs::write(world.dir.path().join("states-refusal"), STATES_REFUSAL).unwrap();
+    let error = review_plan(
+        &world.config,
+        world.dir.path(),
+        &world.path,
+        "review",
+        Some("1"),
+    )
+    .unwrap_err()
+    .to_string();
+    assert_read_back(
+        &error,
+        "no plan or project at '/nonexistent/plan.",
+        "nothing exists at that path",
+    );
+    assert!(
+        error.contains("omit the argument to use the enclosing project."),
+        "the document's sentence is read whole:\n{error}"
     );
 }
 

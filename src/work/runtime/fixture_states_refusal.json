@@ -1,0 +1,1 @@
+{"error":{"help":"nothing exists at that path, and neither does its directory. Create it with: mkdir -p /nonexistent","message":"no plan or project at '/nonexistent/plan.rhei.md'. Pass a `.rhei.md` file, a workspace directory, or omit the argument to use the enclosing project."}}

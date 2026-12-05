@@ -1138,7 +1138,9 @@ still decides whether its guards and callbacks permit that move.
 The reader confirms a selected transition with a reason. The move names the
 exact task, plan, machine and expected source state, rereads the gate before
 acting, and asks the bound runtime to perform its normal transition. A changed
-state, missing edge or runtime refusal leaves the failure visible. Ephor never
+state, missing edge or runtime refusal leaves the failure visible, and so does
+a machine the runtime will not give the review to read; either refusal is read
+back by the same rule as every runner's refusal ([§FS-005-dispatch.19.1](FS-005-dispatch.md#191-a-runners-refusal-is-read-back-whole-enough-to-carry-its-cause)). Ephor never
 rewrites task state, forces a move, or calls a successful transition proof that
 the whole workflow has completed or that a message was sent. Leaving the
 review, cancelling confirmation and opening a file move nothing. A later run
@@ -2721,14 +2723,27 @@ run is exactly the kind of fact a watch exists to say out loud.
 ### 19.1 A runner's refusal is read back whole enough to carry its cause
 
 A workflow the runner will not lay is the refusal this section promises to read
-back in the binding's own words. It is not the only one. A listing the runner
-could not give, a transition it will not make ([§FS-005-dispatch.16](FS-005-dispatch.md#16-work-that-should-not-go-on-is-cancelled-and-the-plan-says-so)), a project
+back in the binding's own words. It is not the only one. A list of workflows
+the runner could not give, a transition it will not make ([§FS-005-dispatch.16](FS-005-dispatch.md#16-work-that-should-not-go-on-is-cancelled-and-the-plan-says-so)), a project
 it will not make ([§FS-006-project-interface.7](FS-006-project-interface.md#7-the-projects-own-tasks-are-read-where-they-live)), a run it will not start
-([§FS-005-dispatch.20](FS-005-dispatch.md#20-a-run-of-the-runtime-starts-beneath-the-screen-and-is-watched-by-attaching)) and a gate it will not move ([§FS-005-dispatch.9.3](FS-005-dispatch.md#93-a-prepared-gate-is-answered-in-its-own-form)) all
-come back the same way: one message line, in the runner's own words. One rule
-reads that line out of what the runner printed, and it is the same rule on
+([§FS-005-dispatch.20](FS-005-dispatch.md#20-a-run-of-the-runtime-starts-beneath-the-screen-and-is-watched-by-attaching)), a gate it will not move ([§FS-005-dispatch.9.3](FS-005-dispatch.md#93-a-prepared-gate-is-answered-in-its-own-form)), an ordinary
+move of a gate it will not make for the gate's owner and a gate's machine it
+will not give a review to read ([§FS-005-dispatch.9.1](FS-005-dispatch.md#91-a-human-gate-is-reviewed-and-moved-where-its-matter-is-read)), and a list of live runs
+it could not give the check that holds its exclusion ([§FS-005-dispatch.36.3](FS-005-dispatch.md#363-it-holds-the-runtimes-own-exclusion-and-asks-the-runtime-to-move-nothing))
+all come back the same way: one message line, in the runner's own words. One
+rule reads that line out of what the runner printed, and it is the same rule on
 every one of those paths, because a refusal is worth reading only for its cause
 and the cause is wherever the runner put it.
+
+**An error document is read for its sentence.** Asked for a document, a runner
+may refuse with one too: a JSON object whose `error` carries the refusal's
+sentence as its `message`, with a way out beside it. Where what the runner
+printed holds such a document, its `message` is what the rule reads, by every
+paragraph below, and nothing else of the document is read back: its way out is
+not what was refused, and its braces, keys and quotes are the document's frame.
+The printed lines are read only where the runner printed no such document. That
+is the shape of a document, as the box-drawing is the shape of a report, and
+not any runner's words.
 
 **The decoration comes off, and nothing else does.** A pretty error report
 wraps its sentences in a frame of box-drawing: a gutter, a corner, a bullet.
@@ -2774,13 +2789,15 @@ that is blank, indented less, or framed ends the continuation, and is read as
 any other line is.
 
 **The rule knows no runner.** It reads the shape of what was printed: the
-frame, the blank lines, the indentation a wrapped line is carried on under, and
-the `help:` and `warning:` prefixes that a whole family of command-line tools
-shares. It never reads a runner's own words. No
-runtime's banner, heading or phrase is matched to skip the frame or to find
-the cause, outside that runtime's adapter or inside it ([§REQ-001-boundary.5](../requirements/REQ-001-boundary.md#5-no-product-literal-outside-its-adapter)).
-A refusal that printed nothing at all is still told by its exit, in the
-summons's own words.
+frame, the blank lines, the indentation a wrapped line is carried on under, the
+`help:` and `warning:` prefixes that a whole family of command-line tools
+shares, and an error document's `error.message`. It never reads a runner's own
+words. No runtime's banner, heading or phrase is matched to skip the frame or
+to find the cause, outside that runtime's adapter or inside it ([§REQ-001-boundary.5](../requirements/REQ-001-boundary.md#5-no-product-literal-outside-its-adapter)).
+A refusal that printed nothing at all is still told by its exit: in the
+summons's own words where the runner was summoned, by its exit status where it
+was run directly, and never as a line that names who spoke and then has nothing
+after it.
 
 ## 20. A run of the runtime starts beneath the screen, and is watched by attaching
 
@@ -5631,7 +5648,9 @@ as an open handle until the ledger has committed or the move has rolled back
 
 **What refuses.** A lock that is already taken refuses, naming the root:
 `<root> is held by a live run; retire again when it ends`. So does a root the
-runtime's own listing of runs reports live, or cannot decide about. A run
+runtime's own listing of runs reports live, or cannot decide about, and so
+does a listing the runtime could not give, in its own words, read back by the
+same rule as every runner's refusal ([§FS-005-dispatch.19.1](FS-005-dispatch.md#191-a-runners-refusal-is-read-back-whole-enough-to-carry-its-cause)). A run
 descriptor left behind saying `running` is not a run: the lock and the
 runtime's own listing are what is asked, and a descriptor whose lock is free
 blocks nothing. A marker the runtime leaves for a recovery it forced, in any
