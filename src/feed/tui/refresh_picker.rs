@@ -7,7 +7,11 @@
 //! take `--only` for it, each capability it declared. What it starts is the
 //! request `ephor refresh --source NAME [--only CAP]` makes, run beneath the
 //! screen like `r` (§FS-001-forge-interface.7, §REQ-002-parity.1); a choice the
-//! command line refuses is refused here with the same reason.
+//! command line refuses is refused here with the same reason. Opened on a row
+//! placed on a branch, each forge reached out of process that the row's project
+//! binds also offers that branch's pull requests, their threads and gate, which
+//! is `--source NAME --branch B` over that one project
+//! (§FS-011-command-line.9.2.1).
 
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -31,6 +35,11 @@ struct Source {
     /// a native provider, a task store, or a source any project in view
     /// reaches through the site's binding.
     capabilities: Vec<&'static str>,
+    /// Whether it offers the branch's pull requests: a forge reached out of
+    /// process that the branch's project binds itself. Offered without knowing
+    /// whether it declared `pull_requests_by_head`, which the cache does not
+    /// record; one that did not is refused when chosen.
+    by_head: bool,
 }
 
 pub(crate) enum PickerOutcome {
@@ -43,8 +52,10 @@ pub(crate) struct RefreshPicker {
     sources: Vec<Source>,
     selected: usize,
     /// The second level, open over the selected source: 0 is its whole
-    /// answer, then each capability.
+    /// answer, then each capability, then the branch's pull requests.
     answer: Option<usize>,
+    /// The project and branch of the row the picker was opened on.
+    branch: Option<(String, String)>,
 }
 
 impl RefreshPicker {
@@ -75,20 +86,68 @@ impl RefreshPicker {
             .into_iter()
             .map(|name| {
                 let capabilities = capabilities(config, feeds, over, &site, &name);
-                Source { name, capabilities }
+                Source {
+                    name,
+                    capabilities,
+                    by_head: false,
+                }
             })
             .collect();
         (!sources.is_empty()).then_some(RefreshPicker {
             sources,
             selected: 0,
             answer: None,
+            branch: None,
         })
+    }
+
+    /// Opened on a row placed on `head` of `project`: each forge reached out
+    /// of process that the project binds itself also offers the branch's pull
+    /// requests, their threads and gate (§FS-011-command-line.9.2.1).
+    pub fn on_branch(mut self, config: &StatusConfig, project: &str, head: &str) -> Self {
+        let Some(project_config) = config.projects.get(project) else {
+            return self;
+        };
+        let bound = crate::feed::age::bound(project_config);
+        for source in &mut self.sources {
+            source.by_head = bound.contains(&source.name.as_str())
+                && !crate::feed::providers::built_in(&source.name)
+                && crate::seams::tasks::Kind::parse(&source.name).is_none()
+                && source.name != crate::monitors::watch::SLOT;
+        }
+        self.branch = Some((project.to_string(), head.to_string()));
+        self
+    }
+
+    /// The one project a branch entry refreshes, where the picker was opened
+    /// on a branch.
+    pub fn branch_project(&self) -> Option<&str> {
+        self.branch.as_ref().map(|(project, _)| project.as_str())
+    }
+
+    /// The entries of the selected source's second level.
+    fn answers(&self) -> Vec<String> {
+        let source = &self.sources[self.selected];
+        let mut rows = vec![format!("{}  whole answer", source.name)];
+        rows.extend(
+            source
+                .capabilities
+                .iter()
+                .map(|capability| format!("{}  {capability} only", source.name)),
+        );
+        if let (true, Some((_, head))) = (source.by_head, &self.branch) {
+            rows.push(format!(
+                "{}  {head}'s pull requests, their threads and gate",
+                source.name
+            ));
+        }
+        rows
     }
 
     pub fn handle_key(&mut self, code: KeyCode) -> PickerOutcome {
         let rows = match self.answer {
             None => self.sources.len(),
-            Some(_) => 1 + self.sources[self.selected].capabilities.len(),
+            Some(_) => self.answers().len(),
         };
         let cursor = match &mut self.answer {
             None => &mut self.selected,
@@ -115,11 +174,18 @@ impl RefreshPicker {
                 }
                 Some(answer) => {
                     let source = &self.sources[self.selected];
+                    let head = match (source.by_head, &self.branch) {
+                        (true, Some((_, head))) if answer == 1 + source.capabilities.len() => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    };
                     PickerOutcome::Refresh(Narrowed {
                         source: source.name.clone(),
                         only: answer
                             .checked_sub(1)
                             .and_then(|index| source.capabilities.get(index).copied()),
+                        head,
                     })
                 }
             },
@@ -145,19 +211,13 @@ impl RefreshPicker {
                     .collect(),
                 self.selected,
             ),
-            Some(answer) => {
-                let source = &self.sources[self.selected];
-                let mut rows = vec![format!("{}  whole answer", source.name)];
-                rows.extend(
-                    source
-                        .capabilities
-                        .iter()
-                        .map(|capability| format!("{}  {capability} only", source.name)),
-                );
-                (format!(" Refresh {} ", source.name), rows, answer)
-            }
+            Some(answer) => (
+                format!(" Refresh {} ", self.sources[self.selected].name),
+                self.answers(),
+                answer,
+            ),
         };
-        let width = area.width.saturating_sub(4).clamp(20, 48);
+        let width = area.width.saturating_sub(4).clamp(20, 72);
         let height = (rows.len() as u16 + 2).min(area.height);
         let rect = Rect {
             x: area.x + (area.width.saturating_sub(width)) / 2,

@@ -188,6 +188,7 @@ impl Forge for ExternalForge {
             tickets: Vec::new(),
             user: None,
             timeout_seconds: 15,
+            head: None,
         };
         let value = self.call("capabilities", &probe, json!({}))?;
         self.decode("capabilities", value)

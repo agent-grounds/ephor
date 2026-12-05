@@ -43,7 +43,8 @@
           "type": "string",
           "description": "reply only: the message to send, as the person settled it \u2014 posted exactly as it stands (FS-005-dispatch.13)."
         },
-        "emoji": { "type": "string", "description": "react only: the reaction to post, as the emoji itself." }
+        "emoji": { "type": "string", "description": "react only: the reaction to post, as the emoji itself." },
+        "head": { "type": "string", "description": "pull-requests only, of an implementation declaring pull_requests_by_head: answer only the open pull requests whose head is this branch, each carrying 'branch', with their threads and gate (FS-011-command-line.9.2.1). An answer that reports a pull request on another head, or with no 'branch', fails whole. Absent on every other request, which asks for every pull request as before." }
       }
     },
     "capabilities_response": {
@@ -75,6 +76,11 @@
           "type": "boolean",
           "default": false,
           "description": "Answers branch-gates: the gate of each branch the source's configuration names, the periodic build that belongs to no change (FS-001-forge-interface.1). Only an implementation declaring it is asked branch-gates, or handed a branch in failures and restart."
+        },
+        "pull_requests_by_head": {
+          "type": "boolean",
+          "default": false,
+          "description": "Honours 'head' on pull-requests: answers only the pull requests whose head is that branch, each with its 'branch' (FS-001-forge-interface.1). Only a forge every block of which declares it is asked one branch's pull requests (FS-011-command-line.9.2.1); one that does not is never asked for everything in its place."
         }
       },
       "description": "The capability set of FS-001-forge-interface.1. ephor degrades to what is declared; a probe that could not run is a failure, not an empty declaration (FS-001-forge-interface.6)."

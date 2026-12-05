@@ -981,6 +981,10 @@ pub struct RefreshArgs {
     #[arg(long, value_name = "CAP")]
     pub only: Option<String>,
 
+    /// Ask only this branch's pull requests, their threads and gate.
+    #[arg(long, value_name = "BRANCH")]
+    pub branch: Option<String>,
+
     /// Read every monitor of every project refreshed, now and out of
     /// cadence, rather than only the due ones. Refused beside --source or
     /// --only, which read no monitor (§FS-021-monitors.21.4).

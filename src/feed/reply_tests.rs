@@ -65,6 +65,7 @@ fn real_prepared_inprocess_send_returns_accepted_unknown_and_default_refusal() {
             tickets: vec![],
             user: None,
             timeout_seconds: 1,
+            head: None,
         };
         let target = json!({"opaque":"H"});
         let prepared = Prepared {
@@ -92,6 +93,7 @@ fn real_prepared_inprocess_send_returns_accepted_unknown_and_default_refusal() {
         tickets: vec![],
         user: None,
         timeout_seconds: 1,
+        head: None,
     };
     assert!(DefaultReply
         .reply(&request, &json!({}), "Thanks")
@@ -129,6 +131,7 @@ fn a_refusal_reaches_the_same_outcome_in_process_and_through_an_executable() {
         tickets: vec![],
         user: None,
         timeout_seconds: 5,
+        head: None,
     };
     let send = |forge: Box<dyn Forge>| {
         Prepared {

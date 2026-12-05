@@ -435,6 +435,7 @@ the registry — that is where its root and branches come from.
 
 ```bash
 ephor refresh [PROJECT ...] [--source NAME [--only CAP] | --monitors-now] [--quiet]   # fetch into the cache
+ephor refresh PROJECT --branch B [--source NAME] [--json]   # one branch's pull requests
 ephor status [PROJECT] [--refresh|--cached] [--max-age SECS] [--json] [--check]
 ephor feed [--project P ...] [--unread] [--kind pr|ci|issue|task|message|status] [--json]
 ephor mark-read PROJECT | --all | --id ITEM_ID [--kind K]   # --all: every watched project
@@ -479,6 +480,45 @@ ephor doctor [--project P] [--skip-self|--self-only] [--json]
   neither flag, asks every source it asked before these flags existed, and
   reads each refreshed project's due monitors besides
   ([§FS-011-command-line.9.2](functional-spec/FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)).
+
+  `--branch B` asks this branch's pull requests, their threads and gate, and
+  nothing else, of one project: a status line that shows the pull request of
+  the branch it is on can keep it current for the cost of one branch's
+  question. It asks each forge reached out of process that the project binds
+  itself and whose every block answering `pull-requests` declared
+  `pull_requests_by_head` ([§11.1](#111-a-forge-out-of-process)), handing each such block `head` on its one
+  `pull-requests` call; each other forge the project binds is named in a
+  `note:` and not asked. `--source NAME` picks the one forge asked instead.
+
+  ```bash
+  ephor refresh graal --branch fix/foo
+  # graal: asked gdev for fix/foo's pull requests, their threads and gate: 1 pull request
+  ```
+
+  The answer is kept as that branch's own history beside the source's
+  declared ones, so the project and every other branch's pull requests read
+  exactly as old as they were, and an unheld rebase sweep still refetches the
+  project before it reads. Where the branch history and the declared
+  `pull-requests` history disagree about a pull request on that branch, the
+  one whose run *began* asking later wins: a branch refresh that started while
+  a whole refresh was still asking is not overridden by it, and a pull request
+  that closed or left the branch since the last whole refresh is gone at once.
+  The next complete `pull-requests` answer that began later drops the branch
+  history ([§FS-001-forge-interface.6.1.1](functional-spec/FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)). A branch refresh that fails keeps its last good answer, marks
+  only that branch's rows stale, and says `fix/foo's pull requests: <error>`
+  on the source's error line; an answer that reports a pull request on another
+  head, or with no `branch`, fails whole and stores nothing. Under `--json`
+  each `answers` entry carries `head`. Exit codes count what was asked, as for
+  `--source`.
+
+  These are refused with exit `2`, before any data call: a run that selects
+  anything but exactly one named project; `--only` or `--monitors-now` beside
+  `--branch`; a `--source` that resolves to the site's binding, or names a
+  native provider or a task store; a `--source` with a block that answers
+  `pull-requests` without declaring `pull_requests_by_head`; and, without
+  `--source`, a project none of whose own forges declares it. A forge that
+  has not declared it is never asked for everything in its place
+  ([§FS-011-command-line.9.2.1](functional-spec/FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)).
 
   Reading those monitors runs a command several of them share once, and
   answers the project's `monitor` slot whatever one monitor's read found
@@ -1914,7 +1954,14 @@ request `ephor refresh --source gdev --only issues` makes (§4.1), run beneath
 the screen exactly as `r` is; a choice the command line refuses is refused
 here with the same reason, before anything is asked, and the line the run
 leaves names the flags it ran with
-([§FS-011-command-line.9.2](functional-spec/FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)). `R` on the work screen and on the burn page keeps
+([§FS-011-command-line.9.2](functional-spec/FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)). On a row placed on a branch — the
+branch's own row, or a pull request's — each forge reached out of process
+that the project binds also offers `gdev  fix/foo's pull requests, their
+threads and gate`, which is `ephor refresh graal --source gdev --branch
+fix/foo` over that one project. The cache does not record whether a source
+declared `pull_requests_by_head`, so the entry is offered for each, and one
+that did not is refused when chosen, with the reason
+([§FS-011-command-line.9.2.1](functional-spec/FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)). `R` on the work screen and on the burn page keeps
 the meaning it has there.
 
 **Thread screen** — the recorded conversation in full, each message a card with
@@ -6231,6 +6278,7 @@ source's `command` field and explains the wrapper remedy.
 ```text
 ephor-forge-<name> capabilities   <<< '{"config":…,"project":…}'
 ephor-forge-<name> pull-requests  <<< '{"config":…,"tickets":[…],…}'
+ephor-forge-<name> pull-requests  <<< '{"config":…,"head":"fix/foo",…}'
 ephor-forge-<name> issues         <<< '{"config":…,"tickets":[…],…}'
 ephor-forge-<name> notices        <<< '{"config":…,"project":…,…}'
 ephor-forge-<name> messages       <<< '{"config":…,"project":…,…}'
@@ -6259,6 +6307,27 @@ else ([§FS-011-command-line.9.2](functional-spec/FS-011-command-line.md#92-a-re
 implement for it. The subcommand receives the request a full refresh sends,
 and a capability the extension did not declare is never asked; naming one is
 refused before any data call.
+
+One fetch takes a field of its own. A forge that can answer the pull
+requests of one head declares `"pull_requests_by_head": true`, and is then
+handed `head` on the `pull-requests` call `ephor refresh PROJECT --branch B`
+makes ([§4.1](#41-commands)): answer only the open pull requests whose head is that branch,
+each carrying its `branch`, with their threads and gate. Every other request
+carries no `head` and asks for every pull request, as before. An answer that
+reports a pull request on another head, or one with no `branch`, fails whole
+and stores nothing, so a forge that ignores `head` cannot pass its whole
+workload off as one branch's. In a `jq` implementation that is one filter:
+
+```sh
+pull_requests() {
+  jq -c --slurpfile req /dev/stdin '
+    map(select($req[0].head == null or .branch == $req[0].head))' pulls.json
+}
+```
+
+A forge with a block that does not declare it is never asked one branch's
+pull requests, and never asked for everything in its place
+([§FS-011-command-line.9.2.1](functional-spec/FS-011-command-line.md#921-a-refresh-narrowed-to-one-branchs-pull-requests)).
 
 A pull request the user is reviewing may carry `review`, the verdict *they*
 gave (`approved`, `changes-requested`, `commented`), declared as `"review":
@@ -6564,6 +6633,7 @@ usable by the runtime it hands work to.
 | `u` — only what is unread | `ephor feed --unread` |
 | `r` — fetch | `ephor refresh` |
 | `R` — fetch one source, or one capability of it | `ephor refresh --source NAME` (`--only CAP` for one capability) |
+| `R` on a row placed on a branch — that branch's pull requests, their threads and gate | `ephor refresh PROJECT --source NAME --branch B` |
 | the branch rows | `ephor branches [PROJECT]` |
 
 Moving a cursor, folding a section, and opening your own pager, editor or

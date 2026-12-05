@@ -126,14 +126,25 @@ pub fn render_project(
     }
 
     for (name, slot) in &feed.providers {
-        if let Some(error) = &slot.error {
+        // A failed branch history's error stands beside the declared ones'
+        // (§FS-001-forge-interface.6.1.1).
+        if let Some(error) = &slot.error_line() {
             // Say what the reader lost, not just that something went wrong:
             // a failed provider leaves either its last-good items or nothing,
             // and on screen both look like a source with no news.
-            let lost = if slot.stale {
+            let stale = slot.stale
+                || slot
+                    .heads
+                    .iter()
+                    .any(|head| head.history.error.is_some() && head.history.stale);
+            let lost = if stale {
                 " — showing last-good items"
-            } else {
+            } else if slot.error.is_some() {
                 " — NO DATA"
+            } else {
+                // Only a branch history failed, with nothing of its own yet:
+                // the declared histories' rows stand as they were.
+                ""
             };
             let kind = if slot.unreachable {
                 "unreachable: "

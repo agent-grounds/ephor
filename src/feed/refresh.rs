@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde_json::Value;
 
 use crate::error::{registry_error, EphorError, Result};
@@ -70,7 +70,15 @@ pub struct Asked {
     pub source: String,
     /// The fetch subcommand, or null for a source whose answer is one history.
     pub capability: Option<String>,
+    /// The branch whose pull requests a run narrowed to one branch asked; no
+    /// other run prints it (§FS-011-command-line.9.2.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
     pub ok: bool,
+    /// How many pull requests a branch history holds after the run, for the
+    /// line it prints (§FS-011-command-line.9.2.1). Not part of `--json`.
+    #[serde(skip)]
+    pub pulls: usize,
 }
 
 /// What a refresh asks of one project (§FS-011-command-line.9.2).
@@ -87,15 +95,26 @@ pub enum Ask<'a> {
         capability: &'static str,
         probes: &'a [std::result::Result<crate::forge::Capabilities, String>],
     },
+    /// One head's pull requests, of each forge in `sources` it binds, each
+    /// committed to that source's branch history for `head`
+    /// (§FS-011-command-line.9.2.1). `probes` is each block of those sources,
+    /// in configuration order, as probed before any data call.
+    Head {
+        sources: &'a [String],
+        head: &'a str,
+        probes: &'a [std::result::Result<crate::forge::Capabilities, String>],
+    },
 }
 
 impl Ask<'_> {
     /// Whether this configuration block is one the run asks.
     fn asks(&self, block: &Value) -> bool {
+        let provider = block.get("provider").and_then(Value::as_str);
         match self {
             Ask::Everything => true,
-            Ask::Source(source) | Ask::Capability { source, .. } => {
-                block.get("provider").and_then(Value::as_str) == Some(*source)
+            Ask::Source(source) | Ask::Capability { source, .. } => provider == Some(*source),
+            Ask::Head { sources, .. } => {
+                provider.is_some_and(|provider| sources.iter().any(|source| source == provider))
             }
         }
     }
@@ -305,7 +324,7 @@ fn commit_source(
     name: &str,
     answer: &SourceAnswer,
     failure: Option<&ProviderFailure>,
-    now: DateTime<Utc>,
+    asking: impl Into<history::Asking>,
 ) -> ProviderSlot {
     let forge =
         !crate::feed::providers::built_in(name) && crate::seams::tasks::Kind::parse(name).is_none();
@@ -339,7 +358,7 @@ fn commit_source(
             })
             .collect()),
     };
-    let mut slot = history::commit_whole(previous, now, answered, &declared);
+    let mut slot = history::commit_whole(previous, asking, answered, &declared);
     slot.declarations = declarations;
     slot
 }
@@ -488,6 +507,9 @@ pub fn refresh_project_when(
     when: When,
 ) -> Result<RefreshOutcome> {
     let ctx = build_context(registry_doc, project_id, defaults)?;
+    // When this run began asking: what "newer" compares between its answers
+    // and a branch history's (§FS-001-forge-interface.6.1.1).
+    let began = Utc::now();
 
     // The same reducer handles configured blocks and discovered stores
     // (§FS-001-forge-interface.6.1). A narrowed run asks the blocks of its
@@ -501,7 +523,10 @@ pub fn refresh_project_when(
         Ask::Capability {
             capability, probes, ..
         } => collect_sources(&blocks, &ctx, |index, block, ctx| {
-            ask_one(block, ctx, capability, probes.get(index))
+            ask_one(block, ctx, capability, probes.get(index), None)
+        }),
+        Ask::Head { head, probes, .. } => collect_sources(&blocks, &ctx, |index, block, ctx| {
+            ask_one(block, ctx, "pull-requests", probes.get(index), Some(head))
         }),
         _ => collect_sources(&blocks, &ctx, |_, block, ctx| fetch_block(block, ctx)),
     };
@@ -574,6 +599,7 @@ pub fn refresh_project_when(
     }
 
     let now = Utc::now();
+    let asking = history::Asking { began, now };
     let mut failures = Vec::new();
     let mut contributions = ContributionTally::default();
     let mut asked_histories = Vec::new();
@@ -609,20 +635,47 @@ pub fn refresh_project_when(
             let previous = feed.providers.get(name);
             let slot = match ask {
                 Ask::Capability { capability, .. } => {
-                    commit_capability(previous, answer, capability, failure.as_ref(), now)
+                    commit_capability(previous, answer, capability, failure.as_ref(), asking)
                 }
-                _ => commit_source(previous, name, answer, failure.as_ref(), now),
+                Ask::Head { head, .. } => {
+                    commit_branch(previous, answer, head, failure.as_ref(), asking)
+                }
+                _ => commit_source(previous, name, answer, failure.as_ref(), asking),
             };
-            asked_histories.extend(
-                slot.histories
-                    .iter()
-                    .filter(|history| history.asked_at == Some(now))
-                    .map(|history| Asked {
-                        source: name.clone(),
-                        capability: history.capability.clone(),
-                        ok: history.error.is_none(),
-                    }),
-            );
+            match ask {
+                // A branch run asked one history of the source, its branch
+                // history for `head`, and nothing declared
+                // (§FS-001-forge-interface.6.1.1).
+                Ask::Head { head, .. } => asked_histories.extend(
+                    slot.heads
+                        .iter()
+                        .filter(|kept| kept.head == *head)
+                        .map(|kept| Asked {
+                            source: name.clone(),
+                            capability: kept.history.capability.clone(),
+                            head: Some(kept.head.clone()),
+                            ok: kept.history.error.is_none(),
+                            pulls: kept
+                                .matters
+                                .iter()
+                                .map(|matter| matter.key.as_str())
+                                .collect::<BTreeSet<_>>()
+                                .len(),
+                        }),
+                ),
+                _ => asked_histories.extend(
+                    slot.histories
+                        .iter()
+                        .filter(|history| history.asked_at == Some(now))
+                        .map(|history| Asked {
+                            source: name.clone(),
+                            capability: history.capability.clone(),
+                            head: None,
+                            ok: history.error.is_none(),
+                            pulls: 0,
+                        }),
+                ),
+            }
             if let Some(failure) = failure {
                 failures.push(failure);
             }
@@ -679,6 +732,7 @@ fn ask_one(
     ctx: &ProviderContext,
     capability: &str,
     probe: Option<&std::result::Result<crate::forge::Capabilities, String>>,
+    head: Option<&str>,
 ) -> (String, Fetched) {
     let name = block
         .get("provider")
@@ -711,7 +765,7 @@ fn ask_one(
         None => ctx,
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        provider.answer(ctx, Some(capability), Some(declared))
+        provider.answer(ctx, Some(capability), Some(declared), head)
     })) {
         Ok(fetched) => (name, fetched),
         Err(_) => (name, Fetched::whole(Err("provider panicked".to_string()))),
@@ -727,7 +781,7 @@ fn commit_capability(
     answer: &SourceAnswer,
     capability: &str,
     failure: Option<&ProviderFailure>,
-    now: DateTime<Utc>,
+    asking: impl Into<history::Asking>,
 ) -> ProviderSlot {
     let declarations = answer.declarations(previous);
     let declared = requirements(&declarations, previous);
@@ -738,9 +792,45 @@ fn commit_capability(
         }),
         None => Ok(answer.parts(Some(capability))),
     };
-    let mut slot = history::commit_one(previous, now, capability, &declared, answered);
+    let mut slot = history::commit_one(previous, asking, capability, &declared, answered);
     slot.declarations = declarations;
     slot
+}
+
+/// Commit one head's pull requests, which a run narrowed to one branch asked
+/// of a source, to that source's branch history for `head`
+/// (§FS-001-forge-interface.6.1.1): no declared history is stamped, replaced
+/// or completed. A source the cache holds no declared history of yet gets one
+/// per capability its blocks declared, each never asked, so that the branch
+/// history cannot pass for the source's whole answer and the project reads
+/// as never fetched until a whole refresh asks it.
+fn commit_branch(
+    previous: Option<&ProviderSlot>,
+    answer: &SourceAnswer,
+    head: &str,
+    failure: Option<&ProviderFailure>,
+    asking: history::Asking,
+) -> ProviderSlot {
+    let answered = match failure {
+        Some(failure) => Err(Failure {
+            message: &failure.message,
+            unreachable: failure.unreachable,
+        }),
+        None => Ok(answer.parts(Some("pull-requests"))),
+    };
+    let unasked;
+    let previous = match previous.filter(|slot| !slot.histories.is_empty()) {
+        Some(slot) => Some(slot),
+        None => {
+            let declarations = answer.declarations(previous);
+            let declared = requirements(&declarations, previous);
+            let mut slot = history::unasked(previous, &declared);
+            slot.declarations = declarations;
+            unasked = slot;
+            Some(&unasked)
+        }
+    };
+    history::commit_head(previous, head, asking.began, asking.now, answered)
 }
 
 /// Missing activity belongs to the retained provider-slot/key observation,
@@ -825,19 +915,36 @@ pub struct BackgroundRefresh {
 }
 
 /// A refresh narrowed to one source, or to one capability of it
-/// (§FS-011-command-line.9.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// (§FS-011-command-line.9.2), or to one branch's pull requests from one
+/// source (§FS-011-command-line.9.2.1).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Narrowed {
     pub source: String,
     pub only: Option<&'static str>,
+    /// The branch whose pull requests, threads and gate are asked.
+    pub head: Option<String>,
 }
 
 impl Narrowed {
     /// The flags `ephor refresh` takes for the same request.
     pub fn flags(&self) -> String {
-        match self.only {
-            None => format!("--source {}", self.source),
-            Some(only) => format!("--source {} --only {only}", self.source),
+        match (&self.head, self.only) {
+            (Some(head), _) => format!("--source {} --branch {head}", self.source),
+            (None, None) => format!("--source {}", self.source),
+            (None, Some(only)) => format!("--source {} --only {only}", self.source),
+        }
+    }
+
+    /// What the screen says it asked: the flags, or, for one branch, its
+    /// pull requests, their threads and gate in words
+    /// (§FS-011-command-line.9.2.1).
+    pub fn said(&self) -> String {
+        match &self.head {
+            Some(head) => format!(
+                "{head}'s pull requests, their threads and gate from {}",
+                self.source
+            ),
+            None => self.flags(),
         }
     }
 }
@@ -896,7 +1003,7 @@ impl BackgroundRefresh {
         let jobs = jobs_over(&config, over);
         let queue: Vec<String> = jobs.iter().map(|(project, _)| project.clone()).collect();
         let asking = match (&narrowed, when) {
-            (Some(narrowed), _) => Some(narrowed.flags()),
+            (Some(narrowed), _) => Some(narrowed.said()),
             (None, When::Now) => Some("--monitors-now".to_string()),
             (None, When::Due) => None,
         };
@@ -932,12 +1039,24 @@ impl BackgroundRefresh {
                             .iter()
                             .map(|(project, project_config)| (project, project_config))
                             .collect();
-                        match crate::feed::narrow::resolve(
-                            &config,
-                            &selected,
-                            &narrowed.source,
-                            narrowed.only,
-                        ) {
+                        // `R`'s branch entry goes through the command line's
+                        // resolution and refusals (§FS-011-command-line.9.2.1).
+                        let resolved = match &narrowed.head {
+                            Some(head) => crate::feed::narrow::branch(
+                                &config,
+                                &selected,
+                                false,
+                                Some(&narrowed.source),
+                                head,
+                            ),
+                            None => crate::feed::narrow::resolve(
+                                &config,
+                                &selected,
+                                &narrowed.source,
+                                narrowed.only,
+                            ),
+                        };
+                        match resolved {
                             Ok(narrowing) => Some(narrowing),
                             Err(refusal) => {
                                 let _ = sender.send(Landed {
@@ -1219,7 +1338,9 @@ pub fn refresh_shared(
         .map(|(name, answer)| Asked {
             source: name.clone(),
             capability: None,
+            head: None,
             ok: answer.answer.errors.is_empty(),
+            pulls: 0,
         })
         .collect();
     let now = Utc::now();
@@ -1702,7 +1823,7 @@ mod tests {
     /// (§FS-001-forge-interface.6.1, §AR-008-pipeline.2).
     #[test]
     fn repeated_blocks_combine_per_capability_and_an_empty_sibling_counts() {
-        let now: DateTime<Utc> = "2026-09-01T00:00:00Z".parse().unwrap();
+        let now: chrono::DateTime<Utc> = "2026-09-01T00:00:00Z".parse().unwrap();
         let mut whole = SourceAnswer::default();
         whole.push(block(vec![
             ("pull-requests", Ok(vec![forge_item("G/7")])),

@@ -89,6 +89,21 @@ pub struct ProviderSlot {
 }
 
 impl ProviderSlot {
+    /// What the source's error line says: the declared histories' error, and
+    /// beside it each failed branch history's, named by its head
+    /// (§FS-001-forge-interface.6.1.1). A failed branch history does not make
+    /// the source read failed, so this is read wherever the line is printed,
+    /// never to decide whether the source answered.
+    pub fn error_line(&self) -> Option<String> {
+        let line: Vec<String> = self
+            .error
+            .iter()
+            .cloned()
+            .chain(self.heads.iter().filter_map(HeadHistory::failure))
+            .collect();
+        (!line.is_empty()).then(|| line.join("; "))
+    }
+
     /// Current freshness requirements, distinct from retained report ownership
     /// (§FS-001-forge-interface.6.1).
     pub fn required_histories(&self) -> impl Iterator<Item = &History> {
@@ -127,9 +142,25 @@ fn is_false(value: &bool) -> bool {
 }
 
 impl ProjectFeed {
-    /// Everything every source reported, in provider-name order.
-    pub fn reports(&self) -> impl Iterator<Item = &Matter> {
-        self.providers.values().flat_map(|slot| slot.matters.iter())
+    /// Everything every source reported, in provider-name order, as the merge
+    /// reads it: the one place a slot's reports reach it, so a winning branch
+    /// history decides its head's pull requests for every reader
+    /// (§FS-001-forge-interface.6.1.1, §AR-008-pipeline.2).
+    pub fn reports(&self) -> Vec<Matter> {
+        self.providers
+            .values()
+            .flat_map(|slot| crate::feed::history::shown(slot).into_iter().cloned())
+            .collect()
+    }
+
+    /// The reports a winning branch history hides that a declared history
+    /// still reports: not gone, so pruning read marks counts them as live
+    /// (§FS-001-forge-interface.6.1.1, §AR-006-matters.4).
+    pub fn hidden(&self) -> Vec<Matter> {
+        self.providers
+            .values()
+            .flat_map(crate::feed::history::hidden)
+            .collect()
     }
 
     /// The project's matters as the reader sees them: reports of one subject
@@ -137,7 +168,7 @@ impl ProjectFeed {
     /// reference each other linked (§FS-007-matters.2). `providers` is ordered
     /// by name, so the merge is the same on every read.
     pub fn matters(&self) -> Vec<Matter> {
-        crate::matter::link(crate::matter::merge(self.reports().cloned().collect()))
+        crate::matter::link(crate::matter::merge(self.reports()))
     }
 
     /// The project's items as the reader sees them: every source's report,
@@ -162,9 +193,14 @@ impl ProjectFeed {
         // Keep placement's subject rule: the flat item does not carry a weak
         // attribution claim, which can require its own row (§FS-008-attribution.3).
         let subject = self
-            .reports()
-            .find(|matter| matter.key.as_str() == item.id)
-            .map(Matter::subject)
+            .providers
+            .values()
+            .find_map(|slot| {
+                crate::feed::history::shown(slot)
+                    .into_iter()
+                    .find(|matter| matter.key.as_str() == item.id)
+                    .map(Matter::subject)
+            })
             .unwrap_or_else(|| Matter::of_item(item).subject());
         self.providers
             .values()

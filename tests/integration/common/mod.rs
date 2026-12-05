@@ -59,9 +59,9 @@ pub fn ephor_cmd() -> assert_cmd::Command {
 pub fn strip_timestamps(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            // When a source was asked and answered — the cache's and each
+            // When a source was asked, began asking and answered — the cache's and each
             // history's — is the run's, not the fixture's.
-            for stamp in ["fetched_at", "asked_at", "answered_at"] {
+            for stamp in ["fetched_at", "asked_at", "answered_at", "began_at"] {
                 map.remove(stamp);
             }
             // custom-status has no upstream timestamp, so it stamps the moment
