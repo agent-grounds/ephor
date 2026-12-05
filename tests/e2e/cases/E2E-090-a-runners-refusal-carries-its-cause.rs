@@ -164,7 +164,6 @@ fn warnings_ahead_of_a_refused_lay_do_not_hide_its_cause() {
 /// refusal it was printed ahead of: the line ephor prints opens with the cause,
 /// and the warning's continuation — about another plan — is not on it.
 #[test]
-#[ignore = "red until #284: a wrapped warning's indented continuation leads the refused lay's cause; implement removes this"]
 fn a_wrapped_warning_ahead_of_a_refused_lay_does_not_lead_its_cause() {
     let world = refusing(WRAPPED_WARNING_AHEAD_OF_A_REFUSAL);
     let line = refused_line(&world);
