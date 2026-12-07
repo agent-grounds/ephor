@@ -2,11 +2,10 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use wait_timeout::ChildExt;
 
 use crate::feed::model::Item;
 
@@ -262,8 +261,7 @@ fn capture(
             .map(|s| Box::new(s) as Box<dyn Read + Send>),
     );
 
-    let status = match child
-        .wait_timeout(timeout)
+    let status = match wait_until(&mut child, Instant::now() + timeout)
         .map_err(|err| ran(format!("failed waiting for {label}: {err}")))?
     {
         Some(status) => status,
@@ -292,6 +290,25 @@ fn capture(
         )));
     }
     Ok(stdout)
+}
+
+/// Wait for `child` to exit, or for `deadline` to pass (`Ok(None)`), by asking
+/// the OS about this one child and nothing else (§FS-001-forge-interface.6.2).
+///
+/// A poll rather than a SIGCHLD self-pipe: a process-wide signal handler that
+/// writes a socket aborts the whole process where a sandbox refuses `sendto`,
+/// and no `catch_unwind` around a provider can see a panic in a signal handler.
+fn wait_until(child: &mut Child, deadline: Instant) -> std::io::Result<Option<ExitStatus>> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(None);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
 }
 
 /// Words a line uses when it is reporting what went wrong rather than what is

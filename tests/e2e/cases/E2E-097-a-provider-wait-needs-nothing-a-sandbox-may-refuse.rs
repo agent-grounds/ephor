@@ -69,7 +69,6 @@ fn sigchld_disposition() -> libc::sighandler_t {
 /// other case in this binary runs a provider in process, and the case checks
 /// the disposition first so a handler from elsewhere cannot pass for ephor's.
 #[test]
-#[ignore = "red until #287: a provider wait installs wait-timeout's SIGCHLD handler; implement removes this"]
 fn a_provider_wait_leaves_sigchld_as_it_found_it() {
     assert_eq!(
         sigchld_disposition(),
@@ -102,7 +101,6 @@ fn a_provider_wait_leaves_sigchld_as_it_found_it() {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-#[ignore = "red until #287: ephor aborts with 134 when sendto is refused; implement removes this"]
 fn status_under_a_filter_refusing_sendto_reads_the_forge() {
     use std::os::unix::process::{CommandExt, ExitStatusExt};
 
