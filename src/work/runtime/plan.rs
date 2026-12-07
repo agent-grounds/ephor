@@ -2083,16 +2083,14 @@ fn read(path: &Path) -> Result<String> {
 }
 
 /// Write through a temporary file: the runtime may be reading a plan while
-/// this runs, and half a plan is a plan that does not parse.
+/// this runs, and half a plan is a plan that does not parse. The temporary is
+/// this writer's own, so another writer of the same file is never renamed
+/// away (§FS-005-dispatch.4.1).
 fn write(path: &Path, content: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         create_dir(parent)?;
     }
-    let tmp = path.with_extension("ephor-tmp");
-    fs::write(&tmp, content)
-        .map_err(|err| EphorError::Command(format!("Cannot write {}: {err}", tmp.display())))?;
-    fs::rename(&tmp, path)
-        .map_err(|err| EphorError::Command(format!("Cannot rename {}: {err}", tmp.display())))
+    crate::paths::write_staged(path, content.as_bytes())
 }
 
 #[cfg(test)]
@@ -4124,5 +4122,31 @@ metadata:
             Some("mailgw")
         );
         assert_eq!(plan.source_of("plan", "answer-3"), None);
+    }
+
+    /// A temporary another writer staged beside the file is that writer's,
+    /// mid-write: this write stages through a name of its own, leaves the
+    /// other's as it was, and leaves none of its own (§FS-005-dispatch.4.1).
+    #[test]
+    fn a_staged_write_leaves_another_writers_temporary_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("index.panta.md");
+        let theirs = dir.path().join("index.panta.ephor-tmp");
+        fs::write(&theirs, "theirs, half written\n").unwrap();
+
+        write(&target, "ours\n").expect("the write succeeds");
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "ours\n");
+        assert_eq!(
+            fs::read_to_string(&theirs).ok().as_deref(),
+            Some("theirs, half written\n"),
+            "the write took over a temporary another writer staged"
+        );
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["index.panta.ephor-tmp", "index.panta.md"]);
     }
 }

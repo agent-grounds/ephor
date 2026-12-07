@@ -645,6 +645,46 @@ Both are additive, in the sense above. Neither is the state of any work: a
 dismissal holds back no recipe and no action, and a queued mark says only that
 a start was asked for, never what the work is doing.
 
+### 4.1 Two writers of the ledger at once write it as if one followed the other
+
+Dispatch runs from timers and by hand on one site, so two processes that write
+the ledger overlap: two dispatches, a sync beside a lay, a sweep beside a
+person processing a matter. Whatever overlaps, the ledger and the work roots it
+names end as some order of the same writers run one after the other would have
+left them. The second of two overlapping dispatches about one matter opens
+nothing for it, exactly as the second of two sequential dispatches does,
+because the first one's ticket is already recorded; the plan holds that one
+ticket; and the ledger records it. No overlap leaves two tickets for one
+matter, a task id twice in one plan, or a ledger record one writer saved over
+another's.
+
+**Every write of the ledger is judged against the ledger as it is on disk.**
+Whatever writes the ledger takes the site's ledger lock, reads the ledger
+afresh once it holds it, makes every decision that depends on what is already
+recorded — is this matter handed over, which ticket number is next, what
+placements does this entry already carry — against that reading, and saves
+before it lets the lock go. A copy read before the lock was taken is never the
+one a write is decided on or saved from, however recently it was read; work
+that is slow and records nothing, a refresh or a runner's reply, may be done
+before the lock is taken, and its result is then judged again against the
+reading taken under it. This is the rule processing already keeps
+([§FS-019-waiting.7.2](FS-019-waiting.md#72-confirming-lays-it-records-it-and-starts-it)), and it holds for every verb and every surface that
+records a hand-off, a placement or a retirement, not for one of them.
+
+The lock is released before the writer starts a run or sweeps for one. A start
+takes the same site lock to reserve its capacity ([§FS-005-dispatch.24](FS-005-dispatch.md#24-work-nobody-has-to-start-starts-itself)), so a
+dispatch, sync or lay whose recipe runs itself still starts its run, and never
+waits on the lock it holds itself.
+
+**A staged write never fails because another writer staged the same file.**
+The ledger and every file ephor writes into a work root are written through a
+temporary beside the file and renamed over it, so a reader never sees half a
+file. Each writer stages through a name of its own, so two writers of one file
+cannot rename each other's temporary away: at worst the later rename wins, and
+neither is refused for a temporary it did not find. A writer touches no
+temporary it did not create, and leaves none of its own behind, whether its
+write succeeded or failed.
+
 ## 5. An item that moved reopens its work
 
 Work asked about a pull request is answered against the pull request as it was.
@@ -5716,6 +5756,16 @@ never fires; it turns that assumption into a check.
 ledger save, the atomic rename that is the commit point
 ([§FS-005-dispatch.4](FS-005-dispatch.md#4-the-ledger-is-ephors-record-and-never-the-truth-about-the-work)); then the
 record is rewritten as `committed`.
+
+**The save is judged against the ledger under its lock**
+([§FS-005-dispatch.4.1](FS-005-dispatch.md#41-two-writers-of-the-ledger-at-once-write-it-as-if-one-followed-the-other)). Retire decides what it moves from the matter's
+entry as it read it; the save reads the ledger afresh under the site's ledger
+lock, and if another writer has recorded, changed or dropped a dispatch of that
+matter, or moved its plan, since retire read it, the save is refused: it is a
+failure before the save, every move is put back, and the reader is told that
+another writer changed the matter's record meanwhile and to run retire again.
+A dispatch recorded meanwhile is never marked retired by a retirement that did
+not judge it.
 
 **A failure before the save** puts every moved path back, in reverse order,
 restores the in-memory ledger, marks the record `rolled-back`, and names any

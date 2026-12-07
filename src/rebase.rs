@@ -306,9 +306,13 @@ fn hand_over(
 ) -> Result<Handed> {
     let config = load_config()?;
     let mut dispatcher = Dispatcher::load(&config)?;
+    // Opened and saved against the ledger as it is on disk, under the site's
+    // ledger lock (§FS-005-dispatch.4.1).
+    let hold = dispatcher.hold_ledger()?;
     let recipe = rebase_recipe(&dispatcher, item, Some(outcome.in_a_body()))?;
     let opened = dispatcher.dispatch(item, &recipe, picked, false)?;
     dispatcher.save()?;
+    drop(hold);
     Ok(Handed {
         item: item.id.clone(),
         ticket: match &opened {

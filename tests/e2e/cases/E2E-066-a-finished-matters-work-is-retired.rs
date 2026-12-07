@@ -1690,9 +1690,10 @@ fn a_failed_ledger_save_rolls_every_move_back() {
     let plan = site.recipe_plan(ISSUE);
     let original = fs::read(&plan).unwrap();
     let ledger = fs::read(site.ledger_path()).unwrap();
-    fs::create_dir_all(site.ledger_path().with_extension("json.tmp")).unwrap();
+    let read_only = forced_save_failure(site.ledger_path().parent().unwrap());
 
     let (out, value) = site.retire(&["--item", ISSUE]);
+    drop(read_only);
 
     assert!(!out.status.success(), "{}", said(&out));
     assert_eq!(value["retired"], false);

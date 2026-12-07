@@ -106,7 +106,11 @@ that a command answers from exactly the data a key would have answered from.
 *One* of each, and that is the load-bearing word. A surface holding a second
 dispatcher on top of the session's own saves its dispatch through that one
 and leaves the session reading a ledger the dispatch has already moved past —
-two answers to "what work is there", from one process, a keystroke apart. The
+two answers to "what work is there", from one process, a keystroke apart.
+One dispatcher per process is not one writer per site, though: a timer's
+dispatch may have saved since the session read the ledger, so every write
+through the session's dispatcher takes the site's ledger lock and reloads the
+ledger before it decides and saves ([§FS-005-dispatch.4.1](../functional-spec/FS-005-dispatch.md#41-two-writers-of-the-ledger-at-once-write-it-as-if-one-followed-the-other)). The
 same reasoning makes the registry a single read per run: several things want
 it in one invocation, and four reads are four chances to answer from four
 different registries.

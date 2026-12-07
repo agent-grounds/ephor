@@ -1597,6 +1597,37 @@ fn issue_43_cancellation_reaches_an_earlier_recorded_root() {
     assert_eq!(cancelled.ticket, "answer-1");
 }
 
+/// Make the next ledger store fail where it stages: the ledger's directory is
+/// made read-only, so the writer cannot create its own temporary beside it. A
+/// temporary planted at a fixed name no longer does it, because a writer stages
+/// through a name of its own and leaves any other alone
+/// (§FS-005-dispatch.4.1). The guard makes the directory writable again.
+struct ReadOnlyLedgerDir(PathBuf);
+
+impl ReadOnlyLedgerDir {
+    fn of(ledger_path: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = ledger_path.parent().unwrap().to_path_buf();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        ReadOnlyLedgerDir(dir)
+    }
+
+    /// The prefix of every temporary a store stages beside the ledger.
+    fn staged(ledger_path: &Path) -> String {
+        ledger_path
+            .with_file_name(".work.json.")
+            .display()
+            .to_string()
+    }
+}
+
+impl Drop for ReadOnlyLedgerDir {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
 /// Upgrading a recipe record and dispatching elsewhere preserves the old
 /// placement, including when the first attempt is rolled back. A fresh
 /// reader finds both plans and cancellation selects the old plan
@@ -1636,13 +1667,16 @@ fn issue_43_legacy_placement_survives_dispatch_and_failed_batch_save() {
     next.root = Some(next_root.to_string_lossy().into_owned());
 
     // Multiple unsaved hand-offs share the original, unmaterialized ledger.
-    let temporary = ledger_path.with_extension("json.tmp");
-    fs::create_dir_all(&temporary).unwrap();
+    let read_only = ReadOnlyLedgerDir::of(&ledger_path);
     dispatcher.dispatch(&item, &next, None, false).unwrap();
     dispatcher.dispatch(&item, &next, None, false).unwrap();
     let error = dispatcher.save().unwrap_err().to_string();
+    drop(read_only);
     assert!(
-        error.contains(&format!("Cannot write {}:", temporary.display())),
+        error.contains(&format!(
+            "Cannot write {}",
+            ReadOnlyLedgerDir::staged(&ledger_path)
+        )),
         "{error}"
     );
     assert_eq!(
@@ -1652,7 +1686,6 @@ fn issue_43_legacy_placement_survives_dispatch_and_failed_batch_save() {
     assert_eq!(fs::read(&ledger_path).unwrap(), before_ledger);
     assert_eq!(fs::read(&old_plan).unwrap(), before_plan);
     assert!(!next_root.exists(), "the failed batch left its new root");
-    fs::remove_dir(&temporary).unwrap();
 
     dispatcher.dispatch(&item, &next, None, false).unwrap();
     dispatcher.save().unwrap();
@@ -1803,7 +1836,7 @@ fn issue_43_failed_save_rolls_back_append_batch_and_memory() {
     let plan_path = issue_43_plan(&project);
     let committed_plan = fs::read(&plan_path).unwrap();
 
-    fs::create_dir_all(ledger_path.with_extension("json.tmp")).unwrap();
+    let read_only = ReadOnlyLedgerDir::of(&ledger_path);
     dispatcher
         .dispatch(&item, &issue_43_recipe("second"), None, false)
         .unwrap();
@@ -1813,6 +1846,7 @@ fn issue_43_failed_save_rolls_back_append_batch_and_memory() {
     let error = dispatcher
         .save()
         .expect_err("the ledger store is forced to fail");
+    drop(read_only);
     assert!(error.to_string().contains("Cannot write"));
     assert_eq!(fs::read(&plan_path).unwrap(), committed_plan);
     assert_eq!(fs::read(prior_path).unwrap(), prior_bytes);
@@ -1890,20 +1924,18 @@ fn issue_43_cleanup_failure_keeps_save_error_and_names_the_path() {
     let plan_path = issue_43_plan(&project);
     fs::set_permissions(&plan_path, fs::Permissions::from_mode(0o444)).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
-    fs::create_dir_all(ledger_path.with_extension("json.tmp")).unwrap();
+    let read_only = ReadOnlyLedgerDir::of(&ledger_path);
 
     let error = dispatcher
         .save()
         .expect_err("the ledger store and rollback are forced to fail")
         .to_string();
+    drop(read_only);
 
     fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::set_permissions(&plan_path, fs::Permissions::from_mode(0o644)).unwrap();
 
-    let save_error = format!(
-        "Cannot write {}: Is a directory (os error 21)",
-        ledger_path.with_extension("json.tmp").display()
-    );
+    let save_error = format!("Cannot write {}", ReadOnlyLedgerDir::staged(&ledger_path));
     assert!(
         error.contains(&save_error),
         "the cleanup diagnostic lost the original save error: {error}"

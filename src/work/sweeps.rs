@@ -75,13 +75,10 @@ fn store_at(path: &Path, sweeps: &Sweeps) -> Result<()> {
             EphorError::Command(format!("Cannot create {}: {err}", parent.display()))
         })?;
     }
-    let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(sweeps)
         .map_err(|err| EphorError::Command(format!("Cannot write the sweep record: {err}")))?;
-    fs::write(&tmp, text)
-        .map_err(|err| EphorError::Command(format!("Cannot write {}: {err}", tmp.display())))?;
-    fs::rename(&tmp, path)
-        .map_err(|err| EphorError::Command(format!("Cannot rename {}: {err}", tmp.display())))
+    // Staged through a temporary of this writer's own (§FS-005-dispatch.4.1).
+    crate::paths::write_staged(path, text.as_bytes())
 }
 
 impl Sweeps {

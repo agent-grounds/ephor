@@ -461,6 +461,10 @@ path = "tests/e2e/cases/E2E-090-a-runners-refusal-carries-its-cause.rs"
 name = "e2e_096_a_refresh_asks_one_branchs_pull_requests"
 path = "tests/e2e/cases/E2E-096-a-refresh-asks-one-branchs-pull-requests.rs"
 
+[[test]]
+name = "e2e_099_two_writers_of_the_ledger_at_once"
+path = "tests/e2e/cases/E2E-099-two-writers-of-the-ledger-at-once.rs"
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

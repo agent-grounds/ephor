@@ -202,6 +202,46 @@ fn expand_vars(value: &str) -> String {
     result
 }
 
+/// Write `path` whole or not at all, staged through a temporary of this
+/// writer's own beside it: the process id and a per-process count, in the
+/// same directory so the rename stays atomic. Two writers of one file never
+/// share a temporary, so neither renames the other's away, a temporary this
+/// writer did not create is never touched, and this writer's own is removed
+/// whether the write succeeded or failed (§FS-005-dispatch.4.1). A writer
+/// killed between the two leaves its temporary behind: a hidden name ending
+/// in `.ephor-tmp`, which no plan, index or `.gitignore` read ever matches.
+pub fn write_staged(path: &Path, content: &[u8]) -> crate::error::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}.{}.ephor-tmp",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    let cannot = |verb: &str, err: std::io::Error| {
+        crate::error::EphorError::Command(format!("Cannot {verb} {}: {err}", tmp.display()))
+    };
+    // A name already there is not this writer's, so a failure to create it
+    // leaves it alone; one this writer created is removed on any failure.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|err| cannot("write", err))?;
+    let written = std::io::Write::write_all(&mut file, content)
+        .map_err(|err| cannot("write", err))
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|err| cannot("rename", err)));
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

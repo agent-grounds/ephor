@@ -1038,6 +1038,18 @@ impl Session {
         if let Some(reason) = entry.gate.refusal() {
             return views::Outcome::refused(reason);
         }
+        // Whether the matter already has work, and the record of what is
+        // handed over, are judged and saved against the ledger as it is on
+        // disk under the site's ledger lock, held until the save and let go
+        // before any start (§FS-005-dispatch.4.1). Processing already holds
+        // it, and this nests in that hold. A dry run writes nothing.
+        let hold = match dry_run {
+            true => None,
+            false => match self.hold_ledger() {
+                Ok(hold) => Some(hold),
+                Err(err) => return views::Outcome::refused(err),
+            },
+        };
         let picked = entry.picked.clone();
         if let Some(recipe) = &entry.action.agent {
             let Some(dispatcher) = &mut self.dispatcher else {
@@ -1057,7 +1069,9 @@ impl Session {
                             ..views::Outcome::ok(outcome.describe())
                         };
                     }
-                    match dispatcher.save() {
+                    let saved = dispatcher.save();
+                    drop(hold);
+                    match saved {
                         Ok(()) => {
                             let mut says =
                                 format!("{} {} — {ticket}", recipe.icon, recipe.description);

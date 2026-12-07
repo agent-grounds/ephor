@@ -1453,6 +1453,15 @@ impl App {
                     self.message = "Work needs the registry, which could not be read".to_string();
                     return Ok(());
                 };
+                // Asked and saved against the ledger as it is on disk, under
+                // the site's ledger lock (§FS-005-dispatch.4.1).
+                let hold = match dispatcher.hold_ledger() {
+                    Ok(hold) => hold,
+                    Err(err) => {
+                        self.message = err.to_string();
+                        return Ok(());
+                    }
+                };
                 // The screen below shows the plan; the header says what landed
                 // in it.
                 self.message = match dispatcher.ask(&item, line, None, false) {
@@ -1466,6 +1475,7 @@ impl App {
                     Ok(outcome) => outcome.describe(),
                     Err(err) => err.to_string(),
                 };
+                drop(hold);
                 self.reload_work();
                 self.rebuild_view();
                 self.open_work(item);
@@ -2050,6 +2060,15 @@ impl App {
         let Some(dispatcher) = &mut self.ctx.dispatcher else {
             return;
         };
+        // Judged and saved against the ledger as it is on disk, under the
+        // site's ledger lock (§FS-005-dispatch.4.1).
+        let hold = match dispatcher.hold_ledger() {
+            Ok(hold) => hold,
+            Err(err) => {
+                self.message = err.to_string();
+                return;
+            }
+        };
         self.message = match dispatcher.sync(item, false) {
             Ok(crate::work::Outcome::Reopened {
                 ticket, changes, ..
@@ -2060,6 +2079,7 @@ impl App {
             Ok(outcome) => outcome.describe(),
             Err(err) => err.to_string(),
         };
+        drop(hold);
         self.reload_work();
         self.rebuild_view();
     }

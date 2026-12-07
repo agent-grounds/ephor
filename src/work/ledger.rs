@@ -743,11 +743,11 @@ pub fn store(ledger: &Ledger) -> Result<()> {
             EphorError::Command(format!("Cannot create {}: {err}", parent.display()))
         })?;
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(ledger).unwrap())
-        .map_err(|err| EphorError::Command(format!("Cannot write {}: {err}", tmp.display())))?;
-    fs::rename(&tmp, &path)
-        .map_err(|err| EphorError::Command(format!("Cannot rename {}: {err}", tmp.display())))
+    // Staged through a temporary of this writer's own (§FS-005-dispatch.4.1).
+    crate::paths::write_staged(
+        &path,
+        serde_json::to_string_pretty(ledger).unwrap().as_bytes(),
+    )
 }
 
 #[cfg(test)]

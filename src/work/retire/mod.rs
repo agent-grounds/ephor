@@ -1383,7 +1383,15 @@ fn commit(
     if let Err((failed, not_restored)) = archive::perform(&layout.moves) {
         return Err(undo(failed, not_restored));
     }
-    if let Err(err) = save(&report.item, &record_path, archive_dir, at, reading, layout) {
+    if let Err(err) = save(
+        &report.item,
+        entry,
+        &record_path,
+        archive_dir,
+        at,
+        reading,
+        layout,
+    ) {
         let not_restored = archive::restore(&layout.moves);
         return Err(undo(
             format!("the ledger could not be saved, so every move was put back: {err}"),
@@ -1415,22 +1423,60 @@ fn with_unrestored(failed: String, not_restored: &[PathBuf]) -> String {
 }
 
 /// The ledger's half (§FS-005-dispatch.36.5): the retirement on the entry,
-/// and `retired_at` on every dispatch whose placement was taken. Read fresh,
-/// so nothing written since this command started is lost.
+/// and `retired_at` on every dispatch whose placement was taken. Read fresh
+/// under the site's ledger lock and saved before it is let go, so nothing
+/// another writer records meanwhile is lost (§FS-005-dispatch.4.1).
 fn save(
     item: &str,
+    judged: &Entry,
     record: &Path,
     archive_dir: &Path,
     at: DateTime<Utc>,
     reading: &Reading,
     layout: &Layout,
 ) -> Result<()> {
+    let _hold = crate::work::ledger_lock()?;
     let mut ledger = ledger::load()?;
+    retire_entry(
+        &mut ledger,
+        item,
+        judged,
+        record,
+        archive_dir,
+        at,
+        reading,
+        layout,
+    )?;
+    ledger::store(&ledger)
+}
+
+/// Write the retirement onto the fresh reading of the ledger, refusing when
+/// the matter's record is no longer the one retire judged
+/// (§FS-005-dispatch.36.5, §FS-005-dispatch.4.1).
+#[allow(clippy::too_many_arguments)]
+fn retire_entry(
+    ledger: &mut Ledger,
+    item: &str,
+    judged: &Entry,
+    record: &Path,
+    archive_dir: &Path,
+    at: DateTime<Utc>,
+    reading: &Reading,
+    layout: &Layout,
+) -> Result<()> {
     let Some(entry) = ledger.entries.get_mut(item) else {
         return Err(EphorError::Command(format!(
             "the ledger no longer records {item}"
         )));
     };
+    // §FS-005-dispatch.36.5: a dispatch recorded, changed or dropped meanwhile
+    // was not judged, so nothing is retired on a reading it was not part of.
+    if !same_record(entry, judged) {
+        return Err(EphorError::Command(format!(
+            "another writer changed the ledger's record of {item} while retire was judging it; \
+             run ephor work retire again"
+        )));
+    }
     let taken: BTreeSet<PathBuf> = reading
         .taken()
         .chain(reading.absent())
@@ -1459,7 +1505,18 @@ fn save(
         archive: archive_dir.to_path_buf(),
         plans,
     });
-    ledger::store(&ledger)
+    Ok(())
+}
+
+/// Whether the fresh entry carries the dispatches and the placements retire
+/// judged (§FS-005-dispatch.4.1).
+fn same_record(fresh: &Entry, judged: &Entry) -> bool {
+    let dispatches = |entry: &Entry| serde_json::to_value(&entry.dispatches).ok();
+    fresh.root == judged.root
+        && fresh.plan == judged.plan
+        && fresh.plan_id == judged.plan_id
+        && witness::placements(fresh) == witness::placements(judged)
+        && dispatches(fresh) == dispatches(judged)
 }
 
 /// What the record says (§FS-005-dispatch.36.5).
@@ -1584,5 +1641,110 @@ fn print(report: &WorkRetire, json: bool) {
     }
     if let Some(record) = &report.record {
         println!("  {}", style.dim(&format!("record {}", record.display())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work::ledger::{Dispatch, Snapshot};
+
+    const ITEM: &str = "github-issues:acme/widget#301";
+
+    fn dispatch(ticket: &str) -> Dispatch {
+        serde_json::from_value(json!({
+            "ticket": ticket,
+            "recipe": "implement",
+            "at": "2026-12-01T00:00:00Z",
+            "snapshot": serde_json::to_value(Snapshot::default()).unwrap(),
+        }))
+        .unwrap()
+    }
+
+    fn entry(tickets: &[&str]) -> Entry {
+        let mut entry: Entry = serde_json::from_value(json!({
+            "project": "widget",
+            "title": "the matter",
+            "root": "/site/widget/panta",
+            "plan_id": "issue-301",
+            "plan": "/site/widget/panta/issue-301.rhei.md",
+            "dispatches": [],
+        }))
+        .unwrap();
+        entry.dispatches = tickets.iter().map(|ticket| dispatch(ticket)).collect();
+        entry
+    }
+
+    fn ledger_with(entry: Entry) -> Ledger {
+        let mut ledger = Ledger::default();
+        ledger.entries.insert(ITEM.to_string(), entry);
+        ledger
+    }
+
+    fn retire(ledger: &mut Ledger, judged: &Entry) -> Result<()> {
+        let plan = judged.plan.clone();
+        retire_entry(
+            ledger,
+            ITEM,
+            judged,
+            Path::new("/data/archive/retirement.json"),
+            Path::new("/data/archive"),
+            Utc::now(),
+            &Reading {
+                plans: vec![Found {
+                    unit: plan,
+                    plan_id: "issue-301".to_string(),
+                    fate: Fate::Absent,
+                }],
+            },
+            &Layout::default(),
+        )
+    }
+
+    /// §FS-005-dispatch.36.5, §FS-005-dispatch.4.1: a dispatch another writer
+    /// recorded between retire's read and its save refuses the save, so the
+    /// failed-save path puts every move back, and the new dispatch is left
+    /// unretired.
+    #[test]
+    fn a_dispatch_recorded_meanwhile_refuses_the_save_and_stays_unretired() {
+        let judged = entry(&["implement-1"]);
+        let mut fresh = ledger_with(entry(&["implement-1", "implement-2"]));
+        let before = serde_json::to_value(&fresh).unwrap();
+
+        let err = retire(&mut fresh, &judged).expect_err("the save is refused");
+
+        assert!(
+            err.to_string().contains("another writer changed")
+                && err.to_string().contains("run ephor work retire again"),
+            "{err}"
+        );
+        assert_eq!(
+            serde_json::to_value(&fresh).unwrap(),
+            before,
+            "nothing is written onto the fresh reading"
+        );
+        let new = &fresh.entries[ITEM].dispatches[1];
+        assert!(new.retired_at.is_none(), "the new dispatch is not retired");
+    }
+
+    /// §FS-005-dispatch.4.1: a record changed or dropped meanwhile refuses as
+    /// well, and an unchanged one is retired.
+    #[test]
+    fn only_the_record_retire_judged_is_retired() {
+        let judged = entry(&["implement-1"]);
+
+        let mut dropped = ledger_with(entry(&[]));
+        assert!(retire(&mut dropped, &judged).is_err(), "a dropped dispatch");
+
+        let mut moved = entry(&["implement-1"]);
+        moved.dispatches[0].plan = Some("elsewhere.rhei.md".to_string());
+        let mut moved = ledger_with(moved);
+        assert!(retire(&mut moved, &judged).is_err(), "a moved placement");
+
+        let mut same = ledger_with(entry(&["implement-1"]));
+        retire(&mut same, &judged).expect("the record retire judged");
+        let entry = &same.entries[ITEM];
+        assert!(entry.dispatches[0].retired_at.is_some());
+        assert_eq!(entry.retirements.len(), 1);
     }
 }
