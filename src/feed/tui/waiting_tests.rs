@@ -728,3 +728,63 @@ fn a_paused_run_whose_next_look_has_come_is_between_turns_again() {
     assert!(!text.contains("paused"), "{text}");
     assert!(!text.contains("next look"), "{text}");
 }
+
+/// A new row reads the matter's state after its title, in brackets, and the
+/// feed's own `← needs response` mark where the matter needs a response, so
+/// two matters of one source read apart without opening either. On a narrow
+/// screen the title is what gives way: the state, the mark and the proposal
+/// after them stay (§FS-019-waiting.1.2).
+#[test]
+#[ignore = "red until #297: a new row on the screen shows neither `[state]` nor `← needs response`; implement removes this"]
+fn a_new_row_says_its_state_and_whether_it_needs_a_response() {
+    let long = "offer to me, with a title long enough to run well past the edge of a narrow screen";
+    let mut to_me = matter("handoff:i:n1/t1", long);
+    to_me.kind = ItemKind::Status;
+    to_me.state = Some("offer".to_string());
+    to_me.needs_response = true;
+    let mut sent = matter("handoff:i:n2/t1", "offer I sent");
+    sent.kind = ItemKind::Status;
+    sent.state = Some("sent".to_string());
+    sent.updated_at = to_me.updated_at + chrono::Duration::minutes(1);
+    // The rows the reading builds from the feed's items, each given the
+    // proposal `new_row` gives.
+    let (mut new, _) = crate::api::waiting::unprocessed(
+        [to_me, sent].into_iter().map(|item| (item, true)),
+        &|_| false,
+        &std::collections::BTreeSet::new(),
+    );
+    for row in &mut new {
+        row.proposal = new_row(&row.id, &row.title).proposal;
+    }
+
+    let screen = WaitingScreen::new(
+        reading(Vec::new(), new.clone(), Vec::new()),
+        BTreeMap::new(),
+    );
+    let text = screen.text();
+    let line = |text: &str, title: &str| {
+        text.lines()
+            .find(|line| line.contains(title))
+            .unwrap_or_else(|| panic!("no row for {title:?} in:\n{text}"))
+            .to_string()
+    };
+    let sent = line(&text, "offer I sent");
+    assert!(sent.contains("offer I sent  [sent]   → fix"), "{sent}");
+    let to_me = line(&text, "offer to me");
+    assert!(
+        to_me.contains(&format!("{long}  [offer]  ← needs response   → fix")),
+        "{to_me}"
+    );
+
+    let mut narrow = WaitingScreen::new(reading(Vec::new(), new, Vec::new()), BTreeMap::new());
+    narrow.width = 80;
+    let text = narrow.text();
+    for line in text.lines() {
+        assert!(unicode_width::UnicodeWidthStr::width(line) <= 80, "{line}");
+    }
+    let to_me = line(&text, "offer to me");
+    assert!(
+        to_me.contains("…  [offer]  ← needs response   → fix"),
+        "the title is cut, never the state or the mark: {to_me}"
+    );
+}

@@ -697,3 +697,45 @@ fn a_next_look_that_came_before_the_reading_was_drawn_is_no_pause() {
         .paused_at(Utc::now() + chrono::Duration::seconds(61))
         .is_none());
 }
+
+/// Two matters of one source read apart on New: each row carries the matter's
+/// state, and whether it needs a response, `false` where it needs none, and the
+/// one that needs a response keeps its newest-first place (§FS-019-waiting.1.2,
+/// §FS-019-waiting.6).
+#[test]
+#[ignore = "red until #297: a new row carries neither the matter's `state` nor its `needs_response`; implement removes this"]
+fn a_new_row_carries_its_state_and_whether_it_needs_a_response() {
+    let mut to_me = matter("handoff:i:n1/t1", "offer to me", 1);
+    to_me.kind = ItemKind::Status;
+    to_me.state = Some("offer".to_string());
+    to_me.needs_response = true;
+    let mut sent = matter("handoff:i:n2/t1", "offer I sent", 2);
+    sent.kind = ItemKind::Status;
+    sent.state = Some("sent".to_string());
+    let mut stateless = matter("handoff:i:n3/t1", "no stage", 0);
+    stateless.state = None;
+
+    let (new, _) = unprocessed(
+        [to_me, sent, stateless]
+            .into_iter()
+            .map(|item| (item, true)),
+        &|_| false,
+        &BTreeSet::new(),
+    );
+    let rows: Vec<serde_json::Value> = new
+        .iter()
+        .map(|row| serde_json::to_value(row).expect("a row serializes"))
+        .collect();
+    let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        vec!["handoff:i:n2/t1", "handoff:i:n1/t1", "handoff:i:n3/t1"]
+    );
+    assert_eq!(rows[0]["state"], "sent", "{:#}", rows[0]);
+    assert_eq!(rows[0]["needs_response"], false, "{:#}", rows[0]);
+    assert_eq!(rows[1]["state"], "offer", "{:#}", rows[1]);
+    assert_eq!(rows[1]["needs_response"], true, "{:#}", rows[1]);
+    // A source that reports no state leaves the field out rather than null.
+    assert!(rows[2].get("state").is_none(), "{:#}", rows[2]);
+    assert_eq!(rows[2]["needs_response"], false, "{:#}", rows[2]);
+}
