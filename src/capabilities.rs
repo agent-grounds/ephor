@@ -387,6 +387,7 @@ pub fn no_clean_verb(checkout: &std::path::Path) -> String {
 /// (§AR-005-capabilities.2).
 pub fn workable(runner: Option<&str>) -> Option<String> {
     match runner {
+        Some(runner) if names_a_path(runner) => unrunnable_file(runner),
         Some(runner) if crate::feed::provider::command_exists(runner) => None,
         Some(runner) => Some(format!(
             "{runner} is not on PATH; ephor writes the tickets but the runtime runs them."
@@ -395,6 +396,45 @@ pub fn workable(runner: Option<&str>) -> Option<String> {
             Some("no runtime is bound, so tickets are written and read but never run".to_string())
         }
     }
+}
+
+/// Whether a runner names a file rather than a command: one with a path
+/// separator in it, which `PATH` is never consulted for
+/// (§FS-006-project-interface.10.1).
+fn names_a_path(runner: &str) -> bool {
+    runner.contains('/') || runner.contains(std::path::MAIN_SEPARATOR)
+}
+
+/// Why a runner written as a path cannot run, or None where it can: the file
+/// is missing, or it is there and not an executable file. Named by its path,
+/// never as "not on PATH" (§FS-006-project-interface.10.1).
+fn unrunnable_file(runner: &str) -> Option<String> {
+    let path = std::path::Path::new(runner);
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(_) => {
+            return Some(format!(
+                "{runner} does not exist; ephor writes the tickets but the runtime runs them."
+            ))
+        }
+    };
+    if metadata.is_file() && is_executable(&metadata) {
+        return None;
+    }
+    Some(format!(
+        "{runner} is not an executable file; ephor writes the tickets but the runtime runs them."
+    ))
+}
+
+#[cfg(unix)]
+fn is_executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_metadata: &std::fs::Metadata) -> bool {
+    true
 }
 
 #[cfg(test)]

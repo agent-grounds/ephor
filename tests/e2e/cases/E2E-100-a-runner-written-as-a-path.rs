@@ -127,19 +127,16 @@ fn holds_the_rung(runner: &str) {
 }
 
 #[test]
-#[ignore = "red until #301: a runner written $HOME/... is used unexpanded and reported not on PATH; implement removes this"]
 fn a_runner_written_under_home_holds_the_workable_rung() {
     holds_the_rung("$HOME/bin/rhei-runner");
 }
 
 #[test]
-#[ignore = "red until #301: a runner written ${HOME}/... is used unexpanded and reported not on PATH; implement removes this"]
 fn a_runner_written_with_braces_holds_the_workable_rung() {
     holds_the_rung("${HOME}/bin/rhei-runner");
 }
 
 #[test]
-#[ignore = "red until #301: a runner written ~/... is used unexpanded and reported not on PATH; implement removes this"]
 fn a_runner_written_with_a_tilde_holds_the_workable_rung() {
     holds_the_rung("~/bin/rhei-runner");
 }
@@ -201,13 +198,11 @@ fn refused_by_its_path(runner: &str, named: &str) {
 }
 
 #[test]
-#[ignore = "red until #301: a missing runner written as a path is refused as not on PATH; implement removes this"]
 fn a_missing_runner_written_under_home_is_refused_by_its_path() {
     refused_by_its_path("$HOME/bin/absent-runtime", "bin/absent-runtime");
 }
 
 #[test]
-#[ignore = "red until #301: a missing runner written as an absolute path is refused as not on PATH; implement removes this"]
 fn a_missing_absolute_runner_is_refused_by_its_path() {
     let absent = "/nonexistent-ephor-301/bin/absent-runtime";
     refused_by_its_path(absent, absent);
