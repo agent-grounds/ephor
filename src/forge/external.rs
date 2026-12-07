@@ -39,7 +39,7 @@ use super::{
     Request, Restarted,
 };
 use crate::feed::gate::Failure;
-use crate::feed::provider::{command_exists, run_json_stdin, ProviderError};
+use crate::feed::provider::{command_exists, run_json_reached, ProviderError, RunError};
 
 /// Every subcommand the transport runs, as the protocol spells it
 /// (§FS-001-forge-interface.2). One list, so the published schema can be held
@@ -85,7 +85,7 @@ impl ExternalForge {
     /// Append the protocol subcommand without splitting or evaluating the
     /// executable string, including paths containing spaces. Transport failures
     /// also identify an explicit binding for calls made without an availability
-    /// check (§FS-001-forge-interface.2).
+    /// check, with the remedy only when it never started (§FS-001-forge-interface.2).
     fn call(
         &self,
         subcommand: &str,
@@ -109,19 +109,30 @@ impl ExternalForge {
         // `ephor-forge-<name> <subcommand>`, and naming it again here put the
         // command in the message three times before the reader reached the
         // error itself.
-        run_json_stdin(
+        run_json_reached(
             command,
             Some(serde_json::to_string(&payload).unwrap_or_default()),
             std::time::Duration::from_secs(request.timeout_seconds),
             false,
         )
-        .map_err(|err| {
-            if self.explicit_command {
-                ProviderError(self.explicit_command_failure(&err.0))
-            } else {
-                err
-            }
-        })
+        .map_err(|err| self.call_failure(err))
+    }
+
+    /// The remedy is for the `command` string alone: only an explicit binding
+    /// that never started gets it, while one that was reached fails as itself
+    /// under its source and field (§FS-001-forge-interface.2).
+    fn call_failure(&self, err: RunError) -> ProviderError {
+        match err {
+            _ if !self.explicit_command => err.into(),
+            RunError::NotStarted(err) => ProviderError(self.explicit_command_failure(&err.0)),
+            RunError::Ran(err) => ProviderError(self.explicit_command_reached(&err.0)),
+        }
+    }
+
+    /// A reached explicit command's own reason, under the source and field
+    /// that bound it and without the remedy (§FS-001-forge-interface.2).
+    fn explicit_command_reached(&self, reason: &str) -> String {
+        format!("source '{}' field 'command': {reason}", self.name)
     }
 
     /// Keep the transport's reason beside the explicit source/field binding
@@ -290,5 +301,84 @@ impl Forge for ExternalForge {
     fn settle(&self, request: &Request, id: &str) -> Result<(), ProviderError> {
         self.call("settle", request, json!({ "target": id }))?;
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    const REMEDY: &str = "inline arguments are unsupported";
+
+    fn request() -> Request {
+        Request {
+            config: json!({}),
+            project: "demo".into(),
+            tickets: Vec::new(),
+            user: None,
+            timeout_seconds: 10,
+            head: None,
+        }
+    }
+
+    fn script(dir: &std::path::Path, body: &str, mode: u32) -> String {
+        let path = dir.join("mail-me");
+        std::fs::write(&path, body).expect("write the forge");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+            .expect("set the forge's mode");
+        path.to_string_lossy().into_owned()
+    }
+
+    /// A file the availability check finds but the system refuses to start
+    /// fails inside `call`, where the `command` string may still be at fault,
+    /// so it keeps the remedy (§FS-001-forge-interface.2).
+    #[test]
+    fn an_explicit_command_that_cannot_be_started_keeps_the_remedy() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let command = script(dir.path(), "#!/bin/sh\necho '{}'\n", 0o644);
+        let forge = ExternalForge::new("mail-me", Some(command));
+        let err = forge
+            .issues(&request())
+            .expect_err("a file that is not executable");
+        assert!(
+            err.0.starts_with("source 'mail-me' field 'command': "),
+            "{}",
+            err.0
+        );
+        assert!(err.0.contains("failed to spawn"), "{}", err.0);
+        assert!(err.0.contains(REMEDY), "{}", err.0);
+    }
+
+    /// One that started and failed is reported as itself, under its source and
+    /// field, with nothing about how `command` is spelled
+    /// (§FS-001-forge-interface.2).
+    #[test]
+    fn an_explicit_command_that_ran_and_failed_drops_the_remedy() {
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let command = script(
+            dir.path(),
+            "#!/bin/sh\ncat >/dev/null\necho 'mail-me: cannot vouch' >&2\nexit 1\n",
+            0o755,
+        );
+        let forge = ExternalForge::new("mail-me", Some(command));
+        let err = forge.issues(&request()).expect_err("the forge exits 1");
+        assert!(
+            err.0.starts_with("source 'mail-me' field 'command': "),
+            "{}",
+            err.0
+        );
+        assert!(err.0.ends_with("mail-me: cannot vouch"), "{}", err.0);
+        assert!(!err.0.contains(REMEDY), "{}", err.0);
+    }
+
+    /// The conventional binding names no field, so neither case adds one.
+    #[test]
+    fn a_conventional_binding_reports_the_transport_reason_alone() {
+        let forge = ExternalForge::new("no-such-forge-291", None);
+        let err = forge.issues(&request()).expect_err("not on PATH");
+        assert!(err.0.starts_with("failed to spawn"), "{}", err.0);
+        assert!(!err.0.contains("field 'command'"), "{}", err.0);
     }
 }

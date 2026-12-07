@@ -184,11 +184,41 @@ pub fn run_capture(
 /// its own thread: a child that emits output before draining its input would
 /// otherwise deadlock against our write.
 pub fn run_capture_stdin(
-    mut command: Command,
+    command: Command,
     stdin: Option<String>,
     timeout: Duration,
     allow_failure: bool,
 ) -> Result<String, ProviderError> {
+    capture(command, stdin, timeout, allow_failure).map_err(ProviderError::from)
+}
+
+/// Why a subprocess gave no usable answer, kept apart by whether it was
+/// reached: an explicit forge `command` that never started may be misspelled,
+/// one that started and then failed is reported as itself
+/// (§FS-001-forge-interface.2).
+#[derive(Debug)]
+pub enum RunError {
+    /// The executable could not be started at all.
+    NotStarted(ProviderError),
+    /// It started, then exited non-zero, timed out, or answered unreadably.
+    Ran(ProviderError),
+}
+
+impl From<RunError> for ProviderError {
+    fn from(err: RunError) -> Self {
+        match err {
+            RunError::NotStarted(err) | RunError::Ran(err) => err,
+        }
+    }
+}
+
+fn capture(
+    mut command: Command,
+    stdin: Option<String>,
+    timeout: Duration,
+    allow_failure: bool,
+) -> Result<String, RunError> {
+    let ran = |message: String| RunError::Ran(ProviderError(message));
     let label = command_label(&command);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     if stdin.is_some() {
@@ -196,8 +226,9 @@ pub fn run_capture_stdin(
     } else {
         command.stdin(Stdio::null());
     }
-    let mut child = crate::seams::summons::spawn(&mut command)
-        .map_err(|err| ProviderError(format!("failed to spawn {label}: {err}")))?;
+    let mut child = crate::seams::summons::spawn(&mut command).map_err(|err| {
+        RunError::NotStarted(ProviderError(format!("failed to spawn {label}: {err}")))
+    })?;
 
     // Dropping the handle closes the pipe, which is the child's EOF.
     let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
@@ -233,7 +264,7 @@ pub fn run_capture_stdin(
 
     let status = match child
         .wait_timeout(timeout)
-        .map_err(|err| ProviderError(format!("failed waiting for {label}: {err}")))?
+        .map_err(|err| ran(format!("failed waiting for {label}: {err}")))?
     {
         Some(status) => status,
         None => {
@@ -242,7 +273,7 @@ pub fn run_capture_stdin(
             // The reader threads finish once the pipes close on child death.
             let _ = stdout_thread.join();
             let _ = stderr_thread.join();
-            return Err(ProviderError(format!(
+            return Err(ran(format!(
                 "timed out after {}s: {label}",
                 timeout.as_secs()
             )));
@@ -255,7 +286,7 @@ pub fn run_capture_stdin(
     let stdout = stdout_thread.join().unwrap_or_default();
     let stderr = stderr_thread.join().unwrap_or_default();
     if !status.success() && !allow_failure {
-        return Err(ProviderError(format!(
+        return Err(ran(format!(
             "{label} failed ({status}): {}",
             diagnosis(&stderr)
         )));
@@ -346,10 +377,24 @@ pub fn run_json_stdin(
     timeout: Duration,
     allow_failure: bool,
 ) -> Result<Value, ProviderError> {
+    run_json_reached(command, stdin, timeout, allow_failure).map_err(ProviderError::from)
+}
+
+/// [`run_json_stdin`], telling a command that never started from one that ran
+/// and failed - a non-JSON answer is the latter (§FS-001-forge-interface.2).
+pub fn run_json_reached(
+    command: Command,
+    stdin: Option<String>,
+    timeout: Duration,
+    allow_failure: bool,
+) -> Result<Value, RunError> {
     let label = command_label(&command);
-    let stdout = run_capture_stdin(command, stdin, timeout, allow_failure)?;
-    serde_json::from_str(stdout.trim())
-        .map_err(|err| ProviderError(format!("{label}: invalid JSON output: {err}")))
+    let stdout = capture(command, stdin, timeout, allow_failure)?;
+    serde_json::from_str(stdout.trim()).map_err(|err| {
+        RunError::Ran(ProviderError(format!(
+            "{label}: invalid JSON output: {err}"
+        )))
+    })
 }
 
 /// The executable and its leading operation words, without invocation data
