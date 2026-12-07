@@ -126,15 +126,22 @@ A matter a recipe dispatched on its own is therefore never new: its dispatch
 is in the ledger. A monitor's matter still down, or still unknown, after the
 work laid on it ended is the one exception: it is new again, though the ledger
 records that work, and processing it adds to the work already recorded
-([§FS-021-monitors.15](FS-021-monitors.md#15-work-ended-still-down)). Rows are listed newest first and carry the matter's kind,
-project, title, how long ago it last moved, and the proposal: the rhei ephor
-would assign it ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal)). On the screen the proposal reads after
-the title as the entry, the hand the work would go to and the branch its
+([§FS-021-monitors.15](FS-021-monitors.md#15-work-ended-still-down)). Rows are listed newest first and carry the matter's
+kind, project, title, its state where the source reports one, whether it needs
+a response, how long ago it last moved, and the proposal: the rhei ephor would
+assign it ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal)). The state and the response are the first facts
+[§GOAL-002-glance](../goals.md#goal-002-glance-one-glance-answers-what-needs-me-now) names, and the feed item a row is built from already has them,
+so two matters of one source read apart without opening either. They read after
+the title as `ephor feed` prints them: the state in brackets, then the feed's
+own mark where the matter needs a response —
+`offer to me  [offer]  ← needs response`. The mark moves nothing: the row stays in New, in its newest-first
+place, and is not listed under Waiting on you. On the screen the proposal reads
+after those as the entry, the hand the work would go to and the branch its
 checkout is on — `→ implement  cld  fix/issue-431` — each where the proposal
 names it, so a row says who would do the work and where before it is opened.
 Where a row is wider than the screen, the title is what is cut, with `…`,
-never the proposal after it; a run's row on Running is cut the same way, so
-its work and its tickets stay in sight.
+never the state, the mark or the proposal after it; a run's row on Running is
+cut the same way, so its work and its tickets stay in sight.
 
 A matter that carries a label some selector of the site excludes by name, such
 as `"labels": ["!human-discussion"]` on an action or a recipe
@@ -421,7 +428,8 @@ line, in the screen's order. `ephor waiting --json` prints the published
   `kind` (`gate` or `poll`), and on a gate the runtime lists, its `since` and
   `holds` ([§FS-019-waiting.1.1.1](FS-019-waiting.md#111-a-runtime-that-lists-its-gates-names-each-one-says-how-long-it-has-waited-and-what-it-holds));
 - `new`: the rows of [§FS-019-waiting.1.2](FS-019-waiting.md#12-new-every-matter-nothing-has-been-done-about), each with its `proposal`
-  ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal));
+  ([§FS-019-waiting.7.1](FS-019-waiting.md#71-every-new-row-carries-a-proposal)), its `needs_response` on every row, `false` where
+  the matter needs none, and its `state` where the source reports one;
 - `held`: each held matter with the label that holds it;
 - `running`: the rows of [§FS-019-waiting.1.3](FS-019-waiting.md#13-running-every-live-run), every live run, paused or not.
   A paused row carries `paused` ([§FS-019-waiting.1.3.1](FS-019-waiting.md#131-a-run-with-nothing-it-can-do-says-it-is-paused-what-it-waits-on-and-when-it-next-looks)): the row's sentence
