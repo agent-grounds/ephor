@@ -42,7 +42,9 @@ pub struct WorkConfig {
     /// What runs a plan. The runtime is a binding with one shipped wired and
     /// ready (§FS-005-dispatch lead, §DA-001-runtime-bound-default); naming
     /// another here is how a person who works differently points work at it.
-    #[serde(default)]
+    /// Expanded once, here, like every configured path, so every reader takes
+    /// the same value (§FS-006-project-interface.10.1).
+    #[serde(default, deserialize_with = "expanded_runner")]
     pub runner: Option<String>,
     /// Recipes, appended to the shipped ones; one reusing a shipped id
     /// replaces it (§FS-005-dispatch.1).
@@ -1141,6 +1143,17 @@ fn said_about(selector: &BTreeMap<String, String>, item: &Item) -> Option<Refusa
 /// omitting the field. Read here rather than at either surface, because a
 /// selector is written in a feed config, a project manifest and the runtime's
 /// own recipes alike.
+/// `work.runner` with `~` and `$VAR` / `${VAR}` expanded, an unknown variable
+/// left as written: the one place the binding is read, so the rung, the probe,
+/// the spawned command line and every hint see the same runner
+/// (§FS-006-project-interface.10.1).
+fn expanded_runner<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?
+        .map(|runner| crate::paths::expand_user_vars(&runner)))
+}
+
 fn named<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     let entries = Vec::<String>::deserialize(deserializer)?;
     if let Some(unnamed) = entries

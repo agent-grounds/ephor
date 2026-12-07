@@ -700,6 +700,13 @@ which is why one comes bound rather than demanded
 { "work": { "runner": "my-runtime" } }
 ```
 
+A bare name is looked up on `PATH`. A runner written as a path —
+`"$HOME/bin/my-runtime"`, `"~/bin/my-runtime"`, or an absolute one — is
+expanded like every configured path (§1.2) and checked as that file, never on
+`PATH`; when the file is missing the refusal names the path, not `PATH`
+([§FS-006-project-interface.10.1](functional-spec/FS-006-project-interface.md#101-a-runner-written-as-a-path-is-read-as-one)).
+The check, the run and every hint read the same expanded value.
+
 The whole coupling is a plan file in a documented plain-text language, the
 command configured to execute it, and the verdict read back from its results.
 With nothing installed, every part of dispatch except the running still
@@ -2503,7 +2510,7 @@ the cheap way to ask this question outside the inbox
 | gated | a source reports a gate, **or** a manifest `ci` block binds one (§4.2.4) | failure dossiers and the restart |
 | tasks | a `panta/` or `.beads/` store at the root, in any branch workspace on disk, or one a manifest declares (§4.2.5) | the project's own tasks as matters |
 | cleanable | `clean.sh` at the root, a manifest `clean` key, or your `projects.<id>.clean` (§8.11.2) | giving an idle checkout's build output back |
-| workable | the configured runner is on `PATH` | running the work |
+| workable | the configured runner is on `PATH`, or, written as a path (`~` and `$VAR` expanded), is an executable file there (§4.2.0) | running the work |
 
 The ladder is resolved per project when the inbox loads, when a refresh
 finishes, and after a checkout — it costs a handful of `stat` calls and never

@@ -571,6 +571,28 @@ rung degrades exactly the features that named it, with the reason stated
 where the feature would have appeared — never an error, never silence
 ([§REQ-001-boundary.1](../requirements/REQ-001-boundary.md#1-the-anatomy)).
 
+### 10.1 A runner written as a path is read as one
+
+The bound runtime (`work.runner`, [§FS-005-dispatch](FS-005-dispatch.md#fs-005-dispatch-what-ephor-watches-it-can-hand-to-an-agent-runtime)) is a path ephor reads from
+configuration, so it is expanded the way every such path is: `~` and
+`$VAR` / `${VAR}`, with an unknown variable left as written rather than
+emptied. The expansion happens once, where the binding is read, and every
+reader takes the expanded value — the *workable* rung, the probe that asks
+whether the runtime can detach, the command line a run is spawned with, and
+every hint that names the runner. So the rung never refuses a spelling the run
+would accept, and a runner written `$HOME/bin/<runtime>` or `~/bin/<runtime>`
+holds the rung exactly where the same file written as an absolute path does.
+
+A runner that names a path — one with a path separator in it — is checked as
+that file after expansion, and `PATH` is never consulted for it. Where that
+file is missing or cannot be run, the rung's sentence names the path and says
+which, and never says the runner "is not on PATH": `PATH` is not what was read,
+and a reader sent to edit it is sent somewhere that cannot help. A bare command
+name is looked up on `PATH` as before, and its refusal still says it is not on
+`PATH`. Either sentence is the one every surface renders — `doctor`, `work
+run`, the roster and every recipe that needs the rung
+([§REQ-001-boundary.1](../requirements/REQ-001-boundary.md#1-the-anatomy)).
+
 ## 11. The interface is versioned
 
 The manifest, the envelope, and the registry schema are published schemas,
