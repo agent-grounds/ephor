@@ -4125,4 +4125,31 @@ metadata:
         );
         assert_eq!(plan.source_of("plan", "answer-3"), None);
     }
+
+    /// A temporary another writer staged beside the file is that writer's,
+    /// mid-write: this write stages through a name of its own, leaves the
+    /// other's as it was, and leaves none of its own (§FS-005-dispatch.4.1).
+    #[test]
+    #[ignore = "red until #294: the plan writer stages through one fixed name, so it overwrites and renames away a temporary another writer staged; implement removes this"]
+    fn a_staged_write_leaves_another_writers_temporary_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("index.panta.md");
+        let theirs = dir.path().join("index.panta.ephor-tmp");
+        fs::write(&theirs, "theirs, half written\n").unwrap();
+
+        write(&target, "ours\n").expect("the write succeeds");
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "ours\n");
+        assert_eq!(
+            fs::read_to_string(&theirs).ok().as_deref(),
+            Some("theirs, half written\n"),
+            "the write took over a temporary another writer staged"
+        );
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["index.panta.ephor-tmp", "index.panta.md"]);
+    }
 }

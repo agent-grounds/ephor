@@ -4851,10 +4851,12 @@ fn rank_due(due: Vec<Due>, ranked_ids: &[String]) -> Vec<Due> {
     due
 }
 
-/// The lock a sweep holds from its reload of the ledger until its record is
-/// saved, held by processing over its own reload-to-save so neither writes
-/// over the other (§FS-019-waiting.7.2). It is released when the returned file
-/// is dropped; taking it again in the same process while it is held blocks.
+/// The site's ledger lock: whatever writes the ledger holds it from its reload
+/// of the ledger until its record is saved, so no two writers decide against
+/// the same stale copy or save over each other (§FS-005-dispatch.4.1,
+/// §FS-019-waiting.7.2). It is released when the returned file is dropped;
+/// taking it again in the same process while it is held blocks, so a writer
+/// drops it before it starts a run or sweeps.
 pub fn ledger_lock() -> Result<fs::File> {
     autorun_lock()
 }
