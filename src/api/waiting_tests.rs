@@ -703,7 +703,6 @@ fn a_next_look_that_came_before_the_reading_was_drawn_is_no_pause() {
 /// one that needs a response keeps its newest-first place (§FS-019-waiting.1.2,
 /// §FS-019-waiting.6).
 #[test]
-#[ignore = "red until #297: a new row carries neither the matter's `state` nor its `needs_response`; implement removes this"]
 fn a_new_row_carries_its_state_and_whether_it_needs_a_response() {
     let mut to_me = matter("handoff:i:n1/t1", "offer to me", 1);
     to_me.kind = ItemKind::Status;

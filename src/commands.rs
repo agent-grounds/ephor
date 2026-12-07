@@ -644,11 +644,20 @@ pub fn waiting(args: &crate::cli::WaitingArgs) -> Result<ExitCode> {
     }
     for row in &view.new {
         let unread = if row.unread { "●" } else { " " };
+        // The state and the mark read after the title as on the feed
+        // (§FS-019-waiting.1.2).
+        let mark = if row.needs_response {
+            crate::feed::render::NEEDS_RESPONSE
+        } else {
+            ""
+        };
         println!(
-            "  {unread} {:<7} {} · {}   {}",
+            "  {unread} {:<7} {} · {}{}{}   {}",
             row.kind.label(),
             row.project,
             row.title,
+            crate::feed::render::stated(row.state.as_deref()),
+            mark,
             age(row.updated_at)
         );
         // The rhei it would be assigned (§FS-019-waiting.7.1).

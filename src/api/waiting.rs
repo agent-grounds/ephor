@@ -760,6 +760,9 @@ pub(crate) fn unprocessed(
                 kind: item.kind,
                 title: item.title,
                 url: item.url,
+                // The facts the feed reads after the title (§FS-019-waiting.1.2).
+                state: item.state,
+                needs_response: item.needs_response,
                 updated_at: item.updated_at,
                 unread,
                 proposal: views::Proposal::default(),

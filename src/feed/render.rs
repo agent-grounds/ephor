@@ -76,6 +76,19 @@ pub fn span(seconds: i64) -> String {
     format!("{}d", hours / 24)
 }
 
+/// The mark a matter that needs a response carries after its title, on the
+/// feed and on a Waiting screen's new row alike (§FS-019-waiting.1.2).
+pub const NEEDS_RESPONSE: &str = "  ← needs response";
+
+/// A matter's state as it reads after its title, `  [state]`, or nothing
+/// where the source reports none — the one form the feed and a Waiting
+/// screen's new row share (§FS-019-waiting.1.2).
+pub fn stated(state: Option<&str>) -> String {
+    state
+        .map(|state| format!("  [{state}]"))
+        .unwrap_or_default()
+}
+
 pub fn age(now: DateTime<Utc>, then: DateTime<Utc>) -> String {
     let minutes = (now - then).num_minutes();
     if minutes < 1 {
@@ -210,10 +223,7 @@ pub fn render_item_line(
     }
     line.push_str(&format!("{:<4}  ", age(now, item.updated_at)));
 
-    let mut title = item.title.clone();
-    if let Some(state) = &item.state {
-        title = format!("{title}  [{state}]");
-    }
+    let mut title = format!("{}{}", item.title, stated(item.state.as_deref()));
     if let Some(reason) = item.blocking_reason() {
         title = format!("{title}  {}", style.red(&reason));
     }
@@ -232,7 +242,7 @@ pub fn render_item_line(
     if feed.is_stale(item) {
         title = style.dim(&format!("{title} (stale)"));
     } else if item.needs_response {
-        title = style.bold(&format!("{title}  ← needs response"));
+        title = style.bold(&format!("{title}{NEEDS_RESPONSE}"));
     }
     line.push_str(&title);
     if let Some(url) = &item.url {

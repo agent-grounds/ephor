@@ -95,13 +95,15 @@
     "waiting_new": {
       "type": "object",
       "description": "A matter nothing has been done about: shown, unfinished, in no ledger entry, with no dismissal still standing, not the runtime's own ticket and not held (FS-019-waiting.1.2, FS-019-waiting.7).",
-      "required": ["id", "project", "kind", "title", "updated_at", "unread", "proposal"],
+      "required": ["id", "project", "kind", "title", "needs_response", "updated_at", "unread", "proposal"],
       "properties": {
         "id": { "type": "string" },
         "project": { "type": "string" },
         "kind": { "type": "string" },
         "title": { "type": "string" },
         "url": { "type": "string" },
+        "state": { "type": "string", "description": "The matter's state, where its source reports one; absent otherwise (FS-019-waiting.1.2)." },
+        "needs_response": { "type": "boolean", "description": "Whether the matter needs a response; false where none is needed (FS-019-waiting.1.2, FS-019-waiting.6)." },
         "updated_at": { "type": "string", "format": "date-time" },
         "unread": { "type": "boolean" },
         "proposal": { "$ref": "#/$defs/waiting_proposal" }

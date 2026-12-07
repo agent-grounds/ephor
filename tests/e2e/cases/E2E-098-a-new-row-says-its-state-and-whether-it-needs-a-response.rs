@@ -102,7 +102,6 @@ fn the_feed_has_both_facts_the_new_rows_are_built_from() {
 /// response stays in New, second, as its age puts it, and nothing is on the
 /// reader (§FS-019-waiting.6, §FS-019-waiting.1.2).
 #[test]
-#[ignore = "red until #297: a new row of `waiting --json` carries neither `state` nor `needs_response`; implement removes this"]
 fn each_new_row_carries_its_state_and_whether_it_needs_a_response() {
     let world = world();
     let waiting = shaped("waiting", &ok(&world, &["waiting", "--json"]));
@@ -135,7 +134,6 @@ fn each_new_row_carries_its_state_and_whether_it_needs_a_response() {
 /// the feed's own mark on the row that needs a response, and only there
 /// (§FS-019-waiting.1.2).
 #[test]
-#[ignore = "red until #297: an `ephor waiting` new row prints neither `[state]` nor `← needs response`; implement removes this"]
 fn waiting_prints_the_state_and_the_mark_after_the_title() {
     let world = world();
     let text = String::from_utf8(ok(&world, &["waiting"]).stdout).expect("utf-8");
@@ -166,7 +164,6 @@ fn waiting_prints_the_state_and_the_mark_after_the_title() {
 /// as one every row has, `state` as one a row has where the source reports it
 /// (§FS-019-waiting.6).
 #[test]
-#[ignore = "red until #297: `waiting_new` in `ephor schema views` declares neither `state` nor `needs_response`; implement removes this"]
 fn the_published_shape_declares_both() {
     let world = world();
     let views = json_of(&ok(&world, &["schema", "views"]));
