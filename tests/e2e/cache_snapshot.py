@@ -181,10 +181,25 @@ finally:
     if process is not None:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        # Keep reading the master while the TUI exits: on macOS a process
+        # whose terminal still holds unread output stalls in close, and
+        # signalling its exiting group is then refused with EPERM.
+        deadline = time.monotonic() + 10
+        while process.poll() is None and time.monotonic() < deadline:
+            if master is not None:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        os.read(master, 65536)
+                    except OSError:
+                        time.sleep(0.05)
+            else:
+                time.sleep(0.05)
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            process.wait(timeout=10)
     if master is not None:
         os.close(master)
