@@ -73,6 +73,8 @@ fn new_row(id: &str, title: &str) -> views::NewMatter {
         kind: ItemKind::Issue,
         title: title.to_string(),
         url: None,
+        state: None,
+        needs_response: false,
         updated_at: Utc::now(),
         unread: true,
         proposal: views::Proposal {
@@ -735,7 +737,6 @@ fn a_paused_run_whose_next_look_has_come_is_between_turns_again() {
 /// screen the title is what gives way: the state, the mark and the proposal
 /// after them stay (§FS-019-waiting.1.2).
 #[test]
-#[ignore = "red until #297: a new row on the screen shows neither `[state]` nor `← needs response`; implement removes this"]
 fn a_new_row_says_its_state_and_whether_it_needs_a_response() {
     let long = "offer to me, with a title long enough to run well past the edge of a narrow screen";
     let mut to_me = matter("handoff:i:n1/t1", long);

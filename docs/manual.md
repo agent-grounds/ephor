@@ -1684,6 +1684,9 @@ needs me now — in three sections, in this order:
   carrying a label some selector of yours excludes by name, such as
   `"labels": ["!human-discussion"]` on a recipe or an action, is **held**: it
   is listed apart, once, with the label, and offered nothing.
+  A new row reads the matter's state and the feed's `← needs response` mark
+  after its title, as `ephor feed` prints them: `offer to me  [offer]  ← needs
+  response`. The mark moves nothing; the row stays in New in its place.
 - **Running**: every live run, with the entry and branch the ledger handed it
   over with, the tickets it holds and how long it has been going, counted from
   the start the run published. A run between turns holds no ticket and says

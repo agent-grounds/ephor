@@ -455,8 +455,8 @@ impl WaitingScreen {
             let unread = if row.unread { "●" } else { " " };
             // The age leads, as on the overview's rows, so a long title is
             // what the edge of the screen cuts rather than the age.
-            // The title gives way, so the proposal stays on screen
-            // (§FS-019-waiting.1.2).
+            // The title gives way, so the state, the mark and the proposal
+            // stay on screen (§FS-019-waiting.1.2).
             lines.push(fitted(
                 vec![
                     Span::styled(format!("  {} ", cursor(at)), dim),
@@ -468,6 +468,16 @@ impl WaitingScreen {
                     Span::styled(format!("{:<6} ", row.kind.label()), dim),
                     Span::styled(format!("{:<10} ", row.project), dim),
                     Span::styled(row.title.clone(), strong(at)),
+                    // The state and the mark after the title, each its own
+                    // span so only the title is cut (§FS-019-waiting.1.2).
+                    Span::styled(crate::feed::render::stated(row.state.as_deref()), dim),
+                    match row.needs_response {
+                        true => Span::styled(
+                            crate::feed::render::NEEDS_RESPONSE,
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
+                        false => Span::raw(""),
+                    },
                     // The rhei it would be assigned (§FS-019-waiting.7.1).
                     Span::styled(
                         format!("   {}", row.proposal.says()),
@@ -620,8 +630,10 @@ impl WaitingScreen {
     }
 }
 
-/// The fewest columns a title keeps however much follows it.
-const TITLE_AT_LEAST: usize = 24;
+/// The fewest columns a title keeps however much follows it: few enough
+/// that a new row's state, mark and proposal still fit an 80-column screen
+/// beside it, since those are never what is cut (§FS-019-waiting.1.2).
+const TITLE_AT_LEAST: usize = 12;
 
 /// One row whose title, the span at `title`, is cut to the room the others
 /// leave it in `width` columns, so the facts after it stay on screen and the

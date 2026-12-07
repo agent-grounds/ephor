@@ -940,6 +940,12 @@ pub struct NewMatter {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The matter's state, where its source reports one (§FS-019-waiting.1.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// Whether the matter needs a response; on every row, `false` where none
+    /// is needed (§FS-019-waiting.1.2, §FS-019-waiting.6).
+    pub needs_response: bool,
     pub updated_at: DateTime<Utc>,
     pub unread: bool,
     /// The rhei ephor would assign it (§FS-019-waiting.7.1).
