@@ -47,6 +47,13 @@ cp config/workspaces.example.json ~/.config/ephor/workspaces.json
 cp config/status.example.json     ~/.config/ephor/status.json
 ```
 
+`ephor --version` says which build is installed: a release prints its version,
+and a dev build adds the commit it was built from, with `.dirty` when tracked
+files differed — `ephor 0.1.0-dev+2a23f22a3a`
+([§FS-002-release.5.1](functional-spec/FS-002-release.md#51-a-dev-build-names-its-commit)).
+A build from a tree with no `.git` takes the commit from `EPHOR_BUILD_COMMIT`,
+or prints the bare version.
+
 Then edit both, and:
 
 ```bash
