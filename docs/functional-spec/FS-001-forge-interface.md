@@ -386,7 +386,13 @@ If an explicit string cannot be reached as the literal executable it names,
 the failure identifies the source's `command` and explains that inline
 arguments are unsupported and a wrapper supplies fixed arguments. A string
 such as `"gateway forge"` does not run `gateway` with guessed arguments, and
-does not select the conventional executable. This is an explicit source
+does not select the conventional executable. That remedy is for
+the string alone: a command that was reached - it started, then exited
+non-zero, outlived its timeout, or answered something that is not JSON -
+fails as itself. Its failure still names the source and its `command` field,
+as `source '<name>' field 'command': <reason>`, and keeps the command's own
+reason (its diagnostic line, the timeout), but says nothing about how
+`command` is spelled, because the string named an executable that ran. This is an explicit source
 failure ([§FS-001-forge-interface.6](FS-001-forge-interface.md#6-a-source-that-did-not-answer-says-so-and-says-which-kind-of-not)), not an empty answer. The binding rule applies
 equally to project and site sources and to their fetches, health probes and
 source-directed actions

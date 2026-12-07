@@ -421,3 +421,112 @@ fn all_non_string_json_types_fail_in_shared_source_construction() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+// A command that was reached fails as itself (§FS-001-forge-interface.2): the
+// literal-executable remedy is for a string that names nothing runnable, and
+// on a command that ran it reads as the cause. Ported from issue #291's
+// mail-me / mail-slow / mail-gone fixture.
+const REMEDY: &str = "inline arguments are unsupported";
+const CANNOT_VOUCH: &str = r#"#!/bin/sh
+/bin/cat >/dev/null
+case "$1" in
+  capabilities) printf '{"messages":true}' ;;
+  *) echo "mail-me: cannot vouch: login to the IMAP server did not finish" >&2; exit 1 ;;
+esac
+"#;
+const SLOW: &str = r#"#!/bin/sh
+/bin/cat >/dev/null
+case "$1" in
+  capabilities) printf '{"messages":true}' ;;
+  *) exec /bin/sleep 5 ;;
+esac
+"#;
+const NOT_JSON: &str = r#"#!/bin/sh
+/bin/cat >/dev/null
+case "$1" in
+  capabilities) printf '{"messages":true}' ;;
+  *) printf 'mail-me: here is some text that is not JSON' ;;
+esac
+"#;
+
+/// Refresh one project source bound by an explicit `command`, and return the
+/// refresh's stderr and the error its slot keeps in the cached feed (the
+/// `error` `ephor status --json` reports).
+fn refresh_bound_to(world: &World, command: Value) -> (String, String, String) {
+    world.configure(json!({ "projects": { PROJECT: { "providers": [{
+        "provider": SOURCE, "command": command, "timeout_seconds": 1
+    }] } } }));
+    let output = run(world, &["refresh", PROJECT]);
+    let observed = evidence(world, &output);
+    println!("{observed}");
+    assert!(!output.status.success(), "{observed}");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let line = stderr
+        .lines()
+        .find(|line| line.contains(&format!("source '{SOURCE}' field 'command'")))
+        .unwrap_or_else(|| panic!("no line names the source's command field; {observed}"))
+        .to_owned();
+    let stored = world.feed_of(PROJECT)["providers"]
+        .as_object()
+        .and_then(|slots| slots.values().find_map(|slot| slot["error"].as_str()))
+        .unwrap_or_else(|| panic!("no slot keeps an error; {observed}"))
+        .to_owned();
+    (line, stored, observed)
+}
+
+fn assert_failed_as_itself(body: &str, reason: &str) {
+    let world = fixture(false);
+    let command = world.stub("mail-me", body);
+    let (line, stored, observed) = refresh_bound_to(&world, json!(command));
+    for (surface, text) in [("refresh line", &line), ("stored error", &stored)] {
+        assert!(
+            text.contains(&format!("source '{SOURCE}' field 'command': ")),
+            "{surface} lost the source/field prefix: {text}\n{observed}"
+        );
+        assert!(
+            text.contains(reason),
+            "{surface} lost the command's own reason `{reason}`: {text}\n{observed}"
+        );
+        assert!(
+            !text.contains(REMEDY) && !text.contains("wrapper"),
+            "{surface} blames how `command` is spelled for a command that ran: {text}\n{observed}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "red until #291: a reached command that exits 1 still gets the inline-arguments remedy; implement removes this"]
+fn reached_command_that_exits_nonzero_fails_as_itself() {
+    assert_failed_as_itself(
+        CANNOT_VOUCH,
+        "mail-me: cannot vouch: login to the IMAP server did not finish",
+    );
+}
+
+#[test]
+#[ignore = "red until #291: a reached command that outlives its timeout still gets the inline-arguments remedy; implement removes this"]
+fn reached_command_that_times_out_fails_as_itself() {
+    assert_failed_as_itself(SLOW, "timed out after 1s");
+}
+
+#[test]
+#[ignore = "red until #291: a reached command that answers non-JSON still gets the inline-arguments remedy; implement removes this"]
+fn reached_command_that_answers_non_json_fails_as_itself() {
+    assert_failed_as_itself(NOT_JSON, "messages: invalid JSON output");
+}
+
+// The control: a string that names nothing runnable keeps the remedy.
+#[test]
+fn unreachable_explicit_command_keeps_the_remedy() {
+    let world = fixture(false);
+    let missing = world.path().join("fakebin/no-such-forge");
+    let (line, stored, observed) = refresh_bound_to(&world, json!(missing));
+    for text in [&line, &stored] {
+        assert!(
+            text.contains(&format!("source '{SOURCE}' field 'command': "))
+                && text.contains("could not be found")
+                && text.contains(REMEDY),
+            "the unreachable control lost its remedy: {text}\n{observed}"
+        );
+    }
+}
