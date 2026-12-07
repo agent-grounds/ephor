@@ -207,7 +207,9 @@ fn expand_vars(value: &str) -> String {
 /// same directory so the rename stays atomic. Two writers of one file never
 /// share a temporary, so neither renames the other's away, a temporary this
 /// writer did not create is never touched, and this writer's own is removed
-/// whether the write succeeded or failed (§FS-005-dispatch.4.1).
+/// whether the write succeeded or failed (§FS-005-dispatch.4.1). A writer
+/// killed between the two leaves its temporary behind: a hidden name ending
+/// in `.ephor-tmp`, which no plan, index or `.gitignore` read ever matches.
 pub fn write_staged(path: &Path, content: &[u8]) -> crate::error::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SERIAL: AtomicU64 = AtomicU64::new(0);

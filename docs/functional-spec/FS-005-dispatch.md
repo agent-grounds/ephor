@@ -5757,6 +5757,16 @@ ledger save, the atomic rename that is the commit point
 ([§FS-005-dispatch.4](FS-005-dispatch.md#4-the-ledger-is-ephors-record-and-never-the-truth-about-the-work)); then the
 record is rewritten as `committed`.
 
+**The save is judged against the ledger under its lock**
+([§FS-005-dispatch.4.1](FS-005-dispatch.md#41-two-writers-of-the-ledger-at-once-write-it-as-if-one-followed-the-other)). Retire decides what it moves from the matter's
+entry as it read it; the save reads the ledger afresh under the site's ledger
+lock, and if another writer has recorded, changed or dropped a dispatch of that
+matter, or moved its plan, since retire read it, the save is refused: it is a
+failure before the save, every move is put back, and the reader is told that
+another writer changed the matter's record meanwhile and to run retire again.
+A dispatch recorded meanwhile is never marked retired by a retirement that did
+not judge it.
+
 **A failure before the save** puts every moved path back, in reverse order,
 restores the in-memory ledger, marks the record `rolled-back`, and names any
 path it could not restore beside the original error.

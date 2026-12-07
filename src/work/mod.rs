@@ -1147,14 +1147,24 @@ impl PathImage {
         if self.unchanged_at(path) {
             return Ok(());
         }
-        remove_path(path)?;
+        // A file is staged and renamed over what is there, so a reader never
+        // sees half of it (§FS-005-dispatch.4.1); only a directory in its way
+        // is removed first, because a rename cannot replace one.
+        let staged = |path: &std::path::Path, bytes: &[u8]| {
+            crate::paths::write_staged(path, bytes)
+                .map_err(|err| std::io::Error::other(err.to_string()))
+        };
+        match (self, std::fs::symlink_metadata(path)) {
+            (PathImage::File(_), Ok(found)) if !found.is_dir() => {}
+            _ => remove_path(path)?,
+        }
         match self {
             PathImage::Missing => Ok(()),
             PathImage::File(bytes) => {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(path, bytes)
+                staged(path, bytes)
             }
             #[cfg(unix)]
             PathImage::Symlink { target, referent } => {
@@ -1162,7 +1172,7 @@ impl PathImage {
                     if let Some(parent) = referent.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
-                    std::fs::write(referent, bytes)?;
+                    staged(referent, bytes)?;
                 }
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -5646,7 +5656,8 @@ impl Dispatcher {
             if let Err(why) = self.journal.remember(path) {
                 return Err(self.unwind(why));
             }
-            if let Err(err) = std::fs::write(path, text) {
+            // Staged, as every work-root write is (§FS-005-dispatch.4.1).
+            if let Err(err) = crate::paths::write_staged(path, text.as_bytes()) {
                 let why = EphorError::Command(format!(
                     "Cannot rewrite what {} says about {}: {err}",
                     path.display(),
