@@ -495,7 +495,6 @@ fn assert_failed_as_itself(body: &str, reason: &str) {
 }
 
 #[test]
-#[ignore = "red until #291: a reached command that exits 1 still gets the inline-arguments remedy; implement removes this"]
 fn reached_command_that_exits_nonzero_fails_as_itself() {
     assert_failed_as_itself(
         CANNOT_VOUCH,
@@ -504,13 +503,11 @@ fn reached_command_that_exits_nonzero_fails_as_itself() {
 }
 
 #[test]
-#[ignore = "red until #291: a reached command that outlives its timeout still gets the inline-arguments remedy; implement removes this"]
 fn reached_command_that_times_out_fails_as_itself() {
     assert_failed_as_itself(SLOW, "timed out after 1s");
 }
 
 #[test]
-#[ignore = "red until #291: a reached command that answers non-JSON still gets the inline-arguments remedy; implement removes this"]
 fn reached_command_that_answers_non_json_fails_as_itself() {
     assert_failed_as_itself(NOT_JSON, "messages: invalid JSON output");
 }
