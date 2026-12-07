@@ -670,6 +670,27 @@ answer, a refresh narrowed to another capability, and a site binding's write
 alike. The branch histories are an added field of the cache, so no cache is
 rebuilt for them: a cache without one reads as no branch asked.
 
+### 6.2 Waiting on a provider needs nothing a sandbox may refuse
+
+ephor runs where its reader's agents run, and those are often sandboxed: a
+filter that refuses the socket calls (`sendto`, `sendmsg`) with `EPERM` while
+leaving pipes, `write` and process control alone is an ordinary restricted
+network policy. Every provider is a command ephor summons across a seam
+([§REQ-001-boundary.1](../requirements/REQ-001-boundary.md#1-the-anatomy)), in either transport, so how ephor
+waits on that command decides whether such a sandbox can read the feed at all.
+
+Waiting for a provider's command to exit, or for its timeout to pass, therefore
+asks the operating system about that child and nothing else: it installs no
+process-wide signal handler and opens, sends on or writes no socket of its own.
+A wait that cannot be completed is that provider's failure under
+[§FS-001-forge-interface.6](FS-001-forge-interface.md#6-a-source-that-did-not-answer-says-so-and-says-which-kind-of-not), named with its
+command as its sixth point says (`failed waiting for <command>: <cause>`), and a wait
+that outlives the timeout keeps its own text (`timed out after <N>s:
+<command>`). Neither ever ends the process. An abort instead of a reported
+failure — a panic inside a signal handler cannot unwind — loses every other
+provider's answer with it, and leaves whatever ran the refresh a signal where
+it should have been handed a named source.
+
 ## 7. A fetch runs beneath the reading, never in front of it
 
 Asking every source takes as long as the slowest of them, and that is not a

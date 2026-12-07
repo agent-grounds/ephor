@@ -2,11 +2,10 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use wait_timeout::ChildExt;
 
 use crate::feed::model::Item;
 
@@ -262,8 +261,7 @@ fn capture(
             .map(|s| Box::new(s) as Box<dyn Read + Send>),
     );
 
-    let status = match child
-        .wait_timeout(timeout)
+    let status = match wait_until(&mut child, timeout)
         .map_err(|err| ran(format!("failed waiting for {label}: {err}")))?
     {
         Some(status) => status,
@@ -292,6 +290,28 @@ fn capture(
         )));
     }
     Ok(stdout)
+}
+
+/// Wait for `child` to exit, or for `timeout` to elapse (`Ok(None)`), by asking
+/// the OS about this one child and nothing else (§FS-001-forge-interface.6.2).
+///
+/// A poll rather than a SIGCHLD self-pipe: a process-wide signal handler that
+/// writes a socket aborts the whole process where a sandbox refuses `sendto`,
+/// and no `catch_unwind` around a provider can see a panic in a signal handler.
+/// Elapsed time is compared against `timeout` rather than a deadline computed
+/// up front, so no timeout, however large, overflows an `Instant`.
+fn wait_until(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return Ok(None);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
 }
 
 /// Words a line uses when it is reporting what went wrong rather than what is
@@ -652,6 +672,18 @@ mod tests {
         command.arg("-c").arg("echo out; exit 1");
         let out = run_capture_stdin(command, None, Duration::from_secs(30), true)
             .expect("allow_failure keeps the output");
+        assert_eq!(out.trim(), "out");
+    }
+
+    /// A timeout too large to add to an instant is a wait with no deadline, not
+    /// a panic: `provider_timeout_seconds` is an unchecked `u64`, and the wait
+    /// compares elapsed time against it (§FS-001-forge-interface.6.2).
+    #[test]
+    fn issue_287_the_largest_timeout_still_returns_the_output() {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg("echo out");
+        let out = run_capture_stdin(command, None, Duration::MAX, false)
+            .expect("an unbounded timeout waits for the child");
         assert_eq!(out.trim(), "out");
     }
 }
