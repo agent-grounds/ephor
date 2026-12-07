@@ -69,6 +69,7 @@ jobs:
       # The version the binary reports and the version in Cargo.toml are the
       # same number; the release workflow refuses to run when the tag disagrees
       # with the manifest, so a drifting `--version` would be found only there.
+      # A dev build adds `+<ten hex>[.dirty]` and a release adds nothing (§FS-002-release.5.1).
       - name: version self-check
         shell: bash
         run: |
@@ -76,8 +77,14 @@ jobs:
           manifest="$(cargo metadata --no-deps --format-version 1 \
             | python -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           reported="$(cargo run --locked --quiet -- --version)"
-          if [ "$reported" != "ephor $manifest" ]; then
-            echo "error: ephor --version says '$reported', expected 'ephor $manifest'" >&2
+          case "$manifest" in
+            *-dev) expected="ephor $manifest+<ten lowercase hex>[.dirty]"
+                   pattern="^ephor ${manifest//./\\.}\\+[0-9a-f]{10}(\\.dirty)?$" ;;
+            *)     expected="ephor $manifest"
+                   pattern="^ephor ${manifest//./\\.}$" ;;
+          esac
+          if ! [[ "$reported" =~ $pattern ]]; then
+            echo "error: ephor --version says '$reported', expected '$expected'" >&2
             exit 1
           fi
           echo "$reported"
