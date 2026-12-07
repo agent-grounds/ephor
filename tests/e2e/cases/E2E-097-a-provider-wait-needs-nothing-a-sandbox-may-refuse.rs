@@ -8,11 +8,20 @@
 //! failure rather than an abort (§FS-001-forge-interface.6.2). Port of the
 //! agent-grounds/ephor#287 reproducer, whose C shim installs the same filter.
 
+// Only the Linux case builds a world; elsewhere the module would be unused.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "../support.rs"]
 mod support;
 
 use std::time::Duration;
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 use support::*;
 
 /// A forge that declares pull requests, has none, and logs every subcommand it
