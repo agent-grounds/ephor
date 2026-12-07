@@ -11,6 +11,34 @@ use serde_json::{json, Value};
 
 use common::*;
 
+/// Make the next ledger save fail where it stages: the state directory is made
+/// read-only once the lock file is in it, so a writer can still take the
+/// site's ledger lock, and keep reply outcomes in their own directory, but
+/// cannot create its own temporary beside the ledger.
+/// A temporary planted at a fixed name no longer does it, because a writer
+/// stages through a name of its own and leaves any other alone
+/// (§FS-005-dispatch.4.1). The guard makes the directory writable again.
+struct ReadOnlyState(std::path::PathBuf);
+
+impl Drop for ReadOnlyState {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+fn forced_save_failure(state: &std::path::Path) -> ReadOnlyState {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(state.join("replies")).unwrap();
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("work.autorun.lock"))
+        .unwrap();
+    std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o555)).unwrap();
+    ReadOnlyState(state.to_path_buf())
+}
+
 fn feed_path(tmp: &Path) -> std::path::PathBuf {
     tmp.join("state/ephor/feed/demo.json")
 }
@@ -144,8 +172,8 @@ fn issue_43_a_failed_first_ledger_save_rolls_back_the_whole_hand_off() {
         .args(["refresh", "demo"])
         .assert()
         .success();
-    let forced = tmp.path().join("state/ephor/work.json.tmp");
-    fs::create_dir_all(&forced).unwrap();
+    let forced = tmp.path().join("state/ephor/.work.json.");
+    let read_only = forced_save_failure(&tmp.path().join("state/ephor"));
 
     ephor(tmp.path())
         .args([
@@ -161,6 +189,7 @@ fn issue_43_a_failed_first_ledger_save_rolls_back_the_whole_hand_off() {
             "Cannot write {}",
             forced.display()
         )));
+    drop(read_only);
 
     let root = tmp.path().join("demo/panta");
     assert!(
@@ -215,8 +244,8 @@ fn issue_43_a_failed_append_preserves_the_committed_plan_and_shared_root_files()
         ledger.clone(),
     ]
     .map(|path| (path.clone(), fs::read(&path).unwrap()));
-    let forced = tmp.path().join("state/ephor/work.json.tmp");
-    fs::create_dir(&forced).unwrap();
+    let forced = tmp.path().join("state/ephor/.work.json.");
+    let read_only = forced_save_failure(&tmp.path().join("state/ephor"));
 
     ephor(tmp.path())
         .args([
@@ -232,6 +261,7 @@ fn issue_43_a_failed_append_preserves_the_committed_plan_and_shared_root_files()
             "Cannot write {}",
             forced.display()
         )));
+    drop(read_only);
 
     for (path, bytes) in before {
         assert!(
@@ -273,8 +303,8 @@ fn issue_43_a_failed_batch_save_rolls_back_every_new_plan() {
         .push(second);
     fs::write(&feed, serde_json::to_string_pretty(&cache).unwrap()).unwrap();
 
-    let forced = tmp.path().join("state/ephor/work.json.tmp");
-    fs::create_dir_all(&forced).unwrap();
+    let forced = tmp.path().join("state/ephor/.work.json.");
+    let read_only = forced_save_failure(&tmp.path().join("state/ephor"));
     ephor(tmp.path())
         .args(["work", "dispatch", "--recipe", "fix-gate"])
         .assert()
@@ -283,6 +313,7 @@ fn issue_43_a_failed_batch_save_rolls_back_every_new_plan() {
             "Cannot write {}",
             forced.display()
         )));
+    drop(read_only);
 
     let root = tmp.path().join("demo/panta");
     assert!(

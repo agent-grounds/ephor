@@ -23,6 +23,7 @@ pub mod spend;
 pub mod sweeps;
 pub mod workflow;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -4854,17 +4855,72 @@ fn rank_due(due: Vec<Due>, ranked_ids: &[String]) -> Vec<Due> {
 /// The site's ledger lock: whatever writes the ledger holds it from its reload
 /// of the ledger until its record is saved, so no two writers decide against
 /// the same stale copy or save over each other (§FS-005-dispatch.4.1,
-/// §FS-019-waiting.7.2). It is released when the returned file is dropped;
-/// taking it again in the same process while it is held blocks, so a writer
-/// drops it before it starts a run or sweeps.
-pub fn ledger_lock() -> Result<fs::File> {
-    autorun_lock()
+/// §FS-019-waiting.7.2). It is released when the returned hold is dropped.
+///
+/// It is the sweep's file lock, and a writer drops it before it starts a run
+/// or sweeps: a sweep asked for while this thread still holds the ledger is
+/// refused rather than left to block on itself (§FS-005-dispatch.4.1). A hold
+/// taken while this thread already holds one is the same hold: it takes no
+/// second lock, and [`LedgerHold::took`] says so, so a move another writer
+/// already reread the ledger for does not read it again over its own changes.
+pub fn ledger_lock() -> Result<LedgerHold> {
+    let outer = LEDGER_HOLDS.with(Cell::get) == 0;
+    let lock = match outer {
+        true => Some(file_lock()?),
+        false => None,
+    };
+    LEDGER_HOLDS.with(|holds| holds.set(holds.get() + 1));
+    Ok(LedgerHold { lock })
+}
+
+thread_local! {
+    /// How many [`LedgerHold`]s this thread has open (§FS-005-dispatch.4.1).
+    static LEDGER_HOLDS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// One writer's hold on the site's ledger lock (§FS-005-dispatch.4.1): the
+/// lock itself where this hold took it, nothing where an outer hold of the
+/// same thread already had.
+pub struct LedgerHold {
+    lock: Option<fs::File>,
+}
+
+impl LedgerHold {
+    /// Whether this hold took the lock, rather than nesting in one this thread
+    /// already held: only the hold that took it reads the ledger afresh
+    /// (§FS-005-dispatch.4.1).
+    pub fn took(&self) -> bool {
+        self.lock.is_some()
+    }
+}
+
+impl Drop for LedgerHold {
+    fn drop(&mut self) {
+        LEDGER_HOLDS.with(|holds| holds.set(holds.get().saturating_sub(1)));
+    }
 }
 
 /// Serialize autorun capacity decisions across every ephor process using this
 /// site's state directory. The operating system releases the lock if a sweep
 /// exits, so no reservation can outlive the process that made it.
-fn autorun_lock() -> Result<fs::File> {
+///
+/// The ledger lock is this one, so a sweep asked for by a thread that still
+/// holds the ledger would wait on itself forever; it is refused instead, naming
+/// the rule the writer broke (§FS-005-dispatch.4.1). Held, it is a ledger hold
+/// like any other, so a ledger write made under the sweep nests in it.
+fn autorun_lock() -> Result<LedgerHold> {
+    if LEDGER_HOLDS.with(Cell::get) > 0 {
+        return Err(EphorError::Command(
+            "a sweep was asked for while this process still holds the ledger lock; a writer \
+             saves and lets go of the ledger before it starts a run"
+                .to_string(),
+        ));
+    }
+    ledger_lock()
+}
+
+/// The site's one file lock, behind both the sweep and the ledger's writers.
+fn file_lock() -> Result<fs::File> {
     let state = crate::paths::state_dir();
     fs::create_dir_all(&state).map_err(|err| {
         EphorError::Command(format!(
@@ -5772,6 +5828,19 @@ impl Dispatcher {
         }
         self.ledger = ledger::load()?;
         Ok(())
+    }
+
+    /// Take the site's ledger lock and read the ledger afresh under it, so
+    /// whatever this writer decides from here to its save is decided against
+    /// what every other writer has recorded (§FS-005-dispatch.4.1). A hold
+    /// nested in one this thread already has reads nothing: the outer hold
+    /// already did, and this writer's unsaved changes are newer than the disk.
+    pub fn hold_ledger(&mut self) -> Result<LedgerHold> {
+        let hold = ledger_lock()?;
+        if hold.took() {
+            self.reload_ledger()?;
+        }
+        Ok(hold)
     }
 
     /// Commit the ledger and only then release the work-root pre-images. A

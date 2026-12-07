@@ -668,6 +668,15 @@ fn dispatch_work(
     let mut dispatcher = Dispatcher::load(config)?;
     let items = selected_items(config, projects)?;
     let items = order_by_ranking(&mut dispatcher, config, args.ranking.as_deref(), items);
+    // Everything from here to the save is judged against the ledger as it is
+    // on disk, under the site's ledger lock, so a dispatch overlapping this one
+    // sees its record rather than opening the same ticket again; the slow
+    // reads above record nothing (§FS-005-dispatch.4.1). A dry run writes
+    // nothing and holds nothing.
+    let hold = match dry_run {
+        true => None,
+        false => Some(dispatcher.hold_ledger()?),
+    };
     let kind = kind_filter(&args.kind)?;
     // Who does it, for this dispatch alone — the first of the seven steps
     // (§FS-005-dispatch.14), in the same grammar the tables write. Parsed
@@ -941,6 +950,9 @@ fn dispatch_work(
             }
             crate::work::sweeps::store(&sweeps)?;
         }
+        // Saved, so let go: the sweep below takes the same lock
+        // (§FS-005-dispatch.4.1).
+        drop(hold);
         // Work that needs nobody to start it gets its run in the same breath
         // as the ticket (§FS-005-dispatch.24). The sweep decides what that
         // is, so this starts nothing where nothing asked for it and nothing
@@ -1186,10 +1198,17 @@ fn ask_work(config: &StatusConfig, args: &crate::cli::WorkAskArgs) -> Result<Exi
         args.words.join(" ")
     };
 
+    // Judged and saved against the ledger as it is on disk, under the site's
+    // ledger lock (§FS-005-dispatch.4.1).
+    let hold = match args.dry_run {
+        true => None,
+        false => Some(dispatcher.hold_ledger()?),
+    };
     let outcome = dispatcher.ask(&item, &words, args.state.as_deref(), args.dry_run)?;
     if !args.dry_run {
         dispatcher.save()?;
     }
+    drop(hold);
     if args.json {
         println!(
             "{}",
@@ -1400,6 +1419,13 @@ fn lay_workflow(config: &StatusConfig, args: &crate::cli::WorkLayArgs) -> Result
         .map_err(EphorError::Command)?;
     let entry = workflow_entry(&mut dispatcher, config, &item, &args.entry)?;
     let file_values = workflow_values(&args.values)?;
+    // The laying reads the ledger (the pools it holds) and the lay records in
+    // it, so both are made against the ledger as it is on disk, under the
+    // site's ledger lock, and saved before it is let go (§FS-005-dispatch.4.1).
+    let hold = match args.dry_run {
+        true => None,
+        false => Some(dispatcher.hold_ledger()?),
+    };
     let laying = dispatcher.laying_with_values(
         &item,
         &entry,
@@ -1452,6 +1478,7 @@ fn lay_workflow(config: &StatusConfig, args: &crate::cli::WorkLayArgs) -> Result
     let laid = dispatcher.lay(&item, &laying, args.dry_run)?;
     if !args.dry_run {
         dispatcher.save()?;
+        drop(hold);
         // A person typed this, so a full budget is said and the plan is laid
         // anyway: the cap is the human's leash on the machine, not on the
         // human (§FS-015-spend-ceiling.6). On the error stream, where a
@@ -1690,6 +1717,13 @@ fn sync_work(
     // its own, and a sweep a recipe's limit bounds is where the order decides
     // which matters are opened at all (§FS-005-dispatch.32.4).
     let items = order_by_ranking(&mut dispatcher, config, None, items);
+    // From here to the save, every matter is judged against the ledger and the
+    // sweep record as they are on disk, under the site's ledger lock, so a
+    // sync overlapping this one sees what it opened (§FS-005-dispatch.4.1).
+    let hold = match dry_run {
+        true => None,
+        false => Some(dispatcher.hold_ledger()?),
+    };
     let mut reopened = 0usize;
     let mut landed: Vec<serde_json::Value> = Vec::new();
     // The sweep's own record, and what this walk opened per recipe — read once
@@ -1860,6 +1894,9 @@ fn sync_work(
         if !swept.is_empty() {
             crate::work::sweeps::store(&sweeps)?;
         }
+        // Saved, so let go: the sweep below takes the same lock
+        // (§FS-005-dispatch.4.1).
+        drop(hold);
         // The same continuation dispatch makes: work reopened because its
         // item moved is work again, and where it needs nobody to start it,
         // nobody has to (§FS-005-dispatch.24, §FS-005-dispatch.5). Work this
@@ -2918,6 +2955,9 @@ fn missing_enough_to_forget(status: &crate::work::WorkStatus) -> bool {
 /// gone.
 fn forget_work(config: &StatusConfig, args: &crate::cli::WorkForgetArgs) -> Result<ExitCode> {
     let mut dispatcher = Dispatcher::load(config)?;
+    // What is forgotten is chosen from, and saved over, the ledger as it is on
+    // disk under the site's ledger lock (§FS-005-dispatch.4.1).
+    let _hold = dispatcher.hold_ledger()?;
     let ids: Vec<String> = dispatcher
         .ledger
         .entries

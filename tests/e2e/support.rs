@@ -520,3 +520,31 @@ fn decoy_state(main: &Path, wt: &Path) -> Vec<String> {
         decoy_git(wt, &["ls-files", "--stage"]),
     ]
 }
+
+/// Make the next ledger save fail where it stages: the state directory is made
+/// read-only once the lock file is in it, so a writer can still take the
+/// site's ledger lock, and keep reply outcomes in their own directory, but
+/// cannot create its own temporary beside the ledger.
+/// A temporary planted at a fixed name no longer does it, because a writer
+/// stages through a name of its own and leaves any other alone
+/// (§FS-005-dispatch.4.1). The guard makes the directory writable again.
+pub struct ReadOnlyState(std::path::PathBuf);
+
+impl Drop for ReadOnlyState {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+pub fn forced_save_failure(state: &std::path::Path) -> ReadOnlyState {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(state.join("replies")).unwrap();
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("work.autorun.lock"))
+        .unwrap();
+    std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o555)).unwrap();
+    ReadOnlyState(state.to_path_buf())
+}

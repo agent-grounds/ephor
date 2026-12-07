@@ -380,7 +380,6 @@ fn two_dispatches_one_after_the_other_open_one_ticket() {
 /// Two dispatches that overlap on the matter leave what two sequential ones
 /// leave: the second sees the first's record and opens nothing.
 #[test]
-#[ignore = "red until #294: a dispatch decides against the ledger it read before another dispatch saved, so both open a ticket; implement removes this"]
 fn two_overlapping_dispatches_open_one_ticket() {
     let world = watching(recipe(json!({})), json!({}));
     let writers = staggered(
@@ -394,7 +393,6 @@ fn two_overlapping_dispatches_open_one_ticket() {
 /// The same holds for the sweep a timer runs: two `work sync`s that overlap
 /// open the matter the recipe asked to sweep once.
 #[test]
-#[ignore = "red until #294: a sync decides against the ledger it read before another sync saved, so both open a ticket; implement removes this"]
 fn two_overlapping_syncs_open_one_ticket() {
     let world = watching(recipe(json!({"dispatch": "0h"})), json!({}));
     let writers = staggered(
@@ -410,7 +408,6 @@ fn two_overlapping_syncs_open_one_ticket() {
 /// names of its own, leaves the other's temporary as it was, and leaves none
 /// of its own.
 #[test]
-#[ignore = "red until #294: the ledger and the plan writer stage through one fixed name, so a dispatch overwrites and renames away a temporary another writer staged; implement removes this"]
 fn a_dispatch_leaves_another_writers_staged_temporaries_alone() {
     let world = watching(recipe(json!({})), json!({}));
     // What a dispatch writes, learned from one that ran in a world of its own,

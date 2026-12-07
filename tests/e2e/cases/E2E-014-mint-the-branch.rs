@@ -900,17 +900,18 @@ fn issue_43_legacy_recipe_survives_a_workflow_lay_in_another_checkout() {
     let new_checkout = world.forest().join("sweep/issue-95");
     let new_root = new_checkout.join("sweep-panta");
 
-    let temporary = ledger_path.with_extension("json.tmp");
-    std::fs::create_dir_all(&temporary).unwrap();
+    let staged = ledger_path.with_file_name(".work.json.");
+    let read_only = forced_save_failure(ledger_path.parent().unwrap());
     world
         .ephor()
         .args(["work", "lay", "fix-issue", "--item", ITEM])
         .assert()
         .failure()
         .stderr(predicate::str::contains(format!(
-            "Cannot write {}:",
-            temporary.display()
+            "Cannot write {}",
+            staged.display()
         )));
+    drop(read_only);
     assert_eq!(std::fs::read(&ledger_path).unwrap(), before_ledger);
     assert_eq!(std::fs::read(&old_plan).unwrap(), before_plan);
     assert!(!new_root.exists(), "a failed save left workflow artifacts");
@@ -922,7 +923,6 @@ fn issue_43_legacy_recipe_survives_a_workflow_lay_in_another_checkout() {
     let listing = json_of(listed.get_output());
     assert_eq!(listing[0]["tickets"][0]["id"], "legacy-fix-1");
     assert_eq!(listing[0]["plans"][0]["plan"], json!(old_plan));
-    std::fs::remove_dir(&temporary).unwrap();
 
     world
         .ephor()
@@ -2822,8 +2822,8 @@ fn issue_43_failed_recipe_append_restores_a_symlinked_existing_root() {
     let before_root = symlink_tree(&root);
     let ledger = world.path().join("state/ephor/work.json");
     let before_ledger = std::fs::read(&ledger).expect("the committed ledger");
-    let forced = ledger.with_extension("json.tmp");
-    std::fs::create_dir(&forced).expect("force the ledger save failure");
+    let forced = ledger.with_file_name(".work.json.");
+    let read_only = forced_save_failure(ledger.parent().unwrap());
 
     let output = world
         .ephor()
@@ -2838,6 +2838,7 @@ fn issue_43_failed_recipe_append_restores_a_symlinked_existing_root() {
         ])
         .output()
         .expect("the forced append runs");
+    drop(read_only);
     assert_eq!(output.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&output.stderr)
@@ -2887,14 +2888,15 @@ fn issue_43_failed_second_workflow_lay_restores_a_symlinked_existing_root() {
     let before_root = symlink_tree(&root);
     let ledger = world.path().join("state/ephor/work.json");
     let before_ledger = std::fs::read(&ledger).expect("the committed ledger");
-    let forced = ledger.with_extension("json.tmp");
-    std::fs::create_dir(&forced).expect("force the ledger save failure");
+    let forced = ledger.with_file_name(".work.json.");
+    let read_only = forced_save_failure(ledger.parent().unwrap());
 
     let output = world
         .ephor()
         .args(["work", "lay", "second-sweep", "--item", ITEM])
         .output()
         .expect("the forced second laying runs");
+    drop(read_only);
     assert_eq!(output.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&output.stderr)

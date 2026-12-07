@@ -77,13 +77,17 @@ impl Session {
         holding_label(item, &self.holding_labels())
     }
 
-    /// The ledger, read again from disk before a move that saves it
-    /// (§FS-005-dispatch.4). Nothing to read without a registry.
-    pub(crate) fn reload_ledger(&mut self) -> Result<(), String> {
+    /// The site's ledger lock, with the session's ledger read afresh from disk
+    /// under it where this hold took the lock (nothing to read without a
+    /// registry): every move that saves the ledger judges
+    /// and saves under it, through the one dispatcher the session keeps
+    /// (§FS-005-dispatch.4.1, §AR-009-surfaces.2).
+    pub(crate) fn hold_ledger(&mut self) -> Result<crate::work::LedgerHold, String> {
         match self.dispatcher.as_mut() {
-            Some(dispatcher) => dispatcher.reload_ledger().map_err(|err| err.to_string()),
-            None => Ok(()),
+            Some(dispatcher) => dispatcher.hold_ledger(),
+            None => crate::work::ledger_lock(),
         }
+        .map_err(|err| err.to_string())
     }
 
     /// Whether the ledger records work about this matter — the first of the
@@ -370,16 +374,12 @@ impl Session {
         // sweep holds, so neither writes over the other (§FS-019-waiting.7.2).
         let mut lock = None;
         if !dry_run {
-            match crate::work::ledger_lock() {
+            match self.hold_ledger() {
                 Ok(held) => lock = Some(held),
                 Err(err) => {
-                    row.says = err.to_string();
+                    row.says = err;
                     return row;
                 }
-            }
-            if let Err(err) = self.reload_ledger() {
-                row.says = err;
-                return row;
             }
         }
         if let Some(label) = self.held_by(item) {
@@ -503,10 +503,10 @@ impl Session {
     /// §FS-015-spend-ceiling.6). What it does not start stays queued, with
     /// the admission's own sentence for why.
     fn start_processed(&mut self, item: &Item) -> (&'static str, String) {
+        let id = item.id.clone();
         let Some(dispatcher) = self.dispatcher.as_mut() else {
             return ("queued", format!("queued: {NO_START_NOW}"));
         };
-        let id = item.id.clone();
         let (start, says, reason) = match dispatcher.start_for(
             Utc::now(),
             std::slice::from_ref(&id),
@@ -535,6 +535,13 @@ impl Session {
             Err(err) => ("queued", format!("queued: {err}"), Some(err.to_string())),
         };
         if let Some(reason) = reason {
+            // The sweep let go of the ledger once it had saved, so the reason
+            // is written into the ledger as it is now, under the lock
+            // (§FS-005-dispatch.4.1).
+            let _hold = match dispatcher.hold_ledger() {
+                Ok(hold) => hold,
+                Err(err) => return (start, format!("{says} · {err}")),
+            };
             if let Some(mark) = dispatcher.ledger.processed.get_mut(&id) {
                 mark.says = Some(reason);
             }
@@ -614,13 +621,10 @@ impl Session {
         }
         // The ledger as it is now, read and saved under the sweep's lock as
         // processing's record is (§FS-019-waiting.7.2).
-        let _lock = match crate::work::ledger_lock() {
+        let _lock = match self.hold_ledger() {
             Ok(held) => held,
-            Err(err) => return views::Outcome::refused(err.to_string()),
+            Err(err) => return views::Outcome::refused(err),
         };
-        if let Err(err) = self.reload_ledger() {
-            return views::Outcome::refused(err);
-        }
         if let Some(label) = self.held_by(item) {
             return views::Outcome::refused(format!(
                 "{} is held by {label}, and a held matter is offered nothing",

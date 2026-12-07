@@ -405,20 +405,23 @@ fn issue_43_failed_save_rolls_back_workflow_and_carried_artifacts() {
     entry["description"] = json!("lay a second review");
     write_json(&entry_path, &entry);
 
-    let temporary = ledger_path.with_extension("json.tmp");
-    std::fs::create_dir_all(&temporary).expect("force the real ledger write failure");
+    let staged = world.path().join("state/ephor/.work.json.");
+    let read_only = forced_save_failure(&world.path().join("state/ephor"));
     let output = world
         .ephor()
         .args(["actions", "run", "second-review", "--item", WORKFLOW_ITEM])
         .output()
         .expect("the workflow action runs");
+    drop(read_only);
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).trim(),
-        format!(
-            "Cannot write {}: Is a directory (os error 21)",
-            temporary.display()
-        )
+    // The one line the save said, about the temporary it staged: its name
+    // carries the writer's own process and count (§FS-005-dispatch.4.1).
+    let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    assert!(
+        said.starts_with(&format!("Cannot write {}", staged.display()))
+            && said.ends_with(": Permission denied (os error 13)")
+            && !said.contains('\n'),
+        "the command failed for something other than the ledger save:\n{said}"
     );
     assert!(
         tree_snapshot(&root) == before_tree,
@@ -627,8 +630,8 @@ fn issue_92_repeating_a_workflow_action_refuses_the_recorded_plan() {
 #[test]
 fn issue_43_a_failed_ledger_save_rolls_back_workflow_output_and_carried_files() {
     let world = watching();
-    let forced = world.path().join("state/ephor/work.json.tmp");
-    std::fs::create_dir_all(&forced).expect("the forced save failure");
+    let forced = world.path().join("state/ephor/.work.json.");
+    let read_only = forced_save_failure(&world.path().join("state/ephor"));
 
     let output = action_output(&world, &[]);
     assert_eq!(output.status.code(), Some(1));
@@ -638,6 +641,7 @@ fn issue_43_a_failed_ledger_save_rolls_back_workflow_output_and_carried_files() 
         "the command failed for something other than the ledger save:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    drop(read_only);
     assert!(
         !work_root(&world).exists(),
         "failed workflow hand-off left {}",

@@ -2083,16 +2083,14 @@ fn read(path: &Path) -> Result<String> {
 }
 
 /// Write through a temporary file: the runtime may be reading a plan while
-/// this runs, and half a plan is a plan that does not parse.
+/// this runs, and half a plan is a plan that does not parse. The temporary is
+/// this writer's own, so another writer of the same file is never renamed
+/// away (§FS-005-dispatch.4.1).
 fn write(path: &Path, content: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         create_dir(parent)?;
     }
-    let tmp = path.with_extension("ephor-tmp");
-    fs::write(&tmp, content)
-        .map_err(|err| EphorError::Command(format!("Cannot write {}: {err}", tmp.display())))?;
-    fs::rename(&tmp, path)
-        .map_err(|err| EphorError::Command(format!("Cannot rename {}: {err}", tmp.display())))
+    crate::paths::write_staged(path, content.as_bytes())
 }
 
 #[cfg(test)]
@@ -4130,7 +4128,6 @@ metadata:
     /// mid-write: this write stages through a name of its own, leaves the
     /// other's as it was, and leaves none of its own (§FS-005-dispatch.4.1).
     #[test]
-    #[ignore = "red until #294: the plan writer stages through one fixed name, so it overwrites and renames away a temporary another writer staged; implement removes this"]
     fn a_staged_write_leaves_another_writers_temporary_alone() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("index.panta.md");

@@ -1415,8 +1415,9 @@ fn with_unrestored(failed: String, not_restored: &[PathBuf]) -> String {
 }
 
 /// The ledger's half (§FS-005-dispatch.36.5): the retirement on the entry,
-/// and `retired_at` on every dispatch whose placement was taken. Read fresh,
-/// so nothing written since this command started is lost.
+/// and `retired_at` on every dispatch whose placement was taken. Read fresh
+/// under the site's ledger lock and saved before it is let go, so nothing
+/// another writer records meanwhile is lost (§FS-005-dispatch.4.1).
 fn save(
     item: &str,
     record: &Path,
@@ -1425,6 +1426,7 @@ fn save(
     reading: &Reading,
     layout: &Layout,
 ) -> Result<()> {
+    let _hold = crate::work::ledger_lock()?;
     let mut ledger = ledger::load()?;
     let Some(entry) = ledger.entries.get_mut(item) else {
         return Err(EphorError::Command(format!(

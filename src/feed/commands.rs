@@ -381,8 +381,22 @@ fn probe_headroom(config: &StatusConfig, fresh_within: Option<chrono::TimeDelta>
             return;
         }
     };
-    crate::work::headroom::probe(&config.work, &mut ledger, Utc::now(), fresh_within);
-    if let Err(err) = crate::work::ledger::store(&ledger) {
+    let now = Utc::now();
+    crate::work::headroom::probe(&config.work, &mut ledger, now, fresh_within);
+    // The pools were asked without the lock, because asking is slow and
+    // records nothing; what they answered is written into the ledger as it is
+    // on disk under the site's ledger lock, so nothing another writer recorded
+    // meanwhile is saved over (§FS-005-dispatch.4.1).
+    let saved = crate::work::ledger_lock().and_then(|_hold| {
+        let mut fresh = crate::work::ledger::load()?;
+        for (pool, record) in ledger.pools {
+            if record.reported_at == Some(now) {
+                fresh.pools.insert(pool, record);
+            }
+        }
+        crate::work::ledger::store(&fresh)
+    });
+    if let Err(err) = saved {
         eprintln!("warning: {}: {err}", crate::work::headroom::VERB);
     }
 }
