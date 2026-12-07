@@ -198,6 +198,72 @@ the tag a build came from. It is deliberately not a releasable version — the
 release path sets the clean version on its candidate branch and verifies it
 there, so a `-dev` manifest can never be published.
 
+### 5.1 A dev build names its commit
+
+The suffix tells a dev build from a release, but not one dev build from
+another: every build of main between two releases prints the same
+`ephor X.Y.Z-dev`, so a caller pinned to an ephor commit cannot tell whether the
+installed binary is that build, and rebuilds instead. So a dev build carries
+the commit it was built from as SemVer build metadata, and a release does not,
+because its tag already names its commit.
+
+**The text.** `ephor --version` prints one line, `ephor <version>`. For a
+release, `<version>` is exactly the manifest's `X.Y.Z`. For a dev build — one
+whose manifest version ends in `-dev` — it is that version followed by
+`+<commit>` or `+<commit>.dirty`, where `<commit>` is exactly the first ten
+lowercase hexadecimal digits of the full SHA, whatever abbreviation the clone
+would choose: `ephor 0.1.0-dev+2a23f22a3a`. `.dirty` means a tracked file
+differed from that commit in the index or the working tree when the label was
+derived; untracked and ignored files never make it dirty. That grammar, and
+only it, is what a program may parse; the label names nothing else — no
+branch, remote, path or distance from a tag ([§GOAL-005-costless](../goals.md#goal-005-costless-watching-costs-the-watched-nothing)).
+
+**Where the commit comes from.** A dev build takes it from the first of these
+it has:
+
+1. qualifying git: the source tree's own repository, whose top level is the
+   crate's own directory, which tracks the crate's `Cargo.toml` there, and which
+   has a commit. A crate copy nested inside some other checkout, a tree git
+   refuses to read, a tree with no commit, and a missing `git` have none. Git
+   is read with its repository variables cleared, so a build under a git hook
+   reads the tree it builds and not the one the hook names;
+2. `EPHOR_BUILD_COMMIT`: ten lowercase hexadecimal digits, optionally followed
+   by `.dirty`, used as given, for a build from a tree that carries no git;
+3. nothing: the build reports the bare version.
+
+A dev build that finds `EPHOR_BUILD_COMMIT` set to anything else, the empty
+string included, fails, whether or not git supplies the commit, so a misspelt
+pin is never silently dropped. Nothing else about the label fails a build: the
+`cargo publish` tarball and `cargo install ephor` build with no `.git` and
+report the bare version ([§FS-002-release.3](FS-002-release.md#3-artifacts)). A release version reads neither
+git nor `EPHOR_BUILD_COMMIT` and reports exactly its version.
+
+**The commit stays out of the manifest.** The label exists only in the built
+binary. `Cargo.toml` and a release version never carry it, so the rule that
+the manifest and the tag agree is untouched.
+
+**When a rebuild refreshes it.** A fresh compile derives the right commit and
+dirty state. After that the label is refreshed when Cargo sees a change to a
+watched path's modification time — `HEAD`, every ref in `HEAD`'s symbolic
+chain (or `packed-refs` where the branch is packed), the index, and the tracked
+files while the tree is clean or the changed files while it is dirty — or to
+`EPHOR_BUILD_COMMIT`; where no qualifying git exists the build looks for it
+again on every build. So a new commit, a checkout, a staged change and an edit
+to a tracked file each rebuild the binary crate, a docs-only commit included,
+which is the cost of a label that tracks `HEAD`. A change git sees that moves
+no watched modification time — an unstaged mode change, or an edit whose
+modification time was restored — can leave the previous label in place until a
+watched path changes or the build is forced with `cargo clean -p ephor` and the
+same target directory and profile.
+
+The label says where a build came from; it is not a fingerprint of its source.
+Two builds of different uncommitted changes over one commit both say
+`.dirty`, and only a clean label vouches for the tree.
+
+The derivation is tested over repositories the test makes itself, never over
+the checkout the suite runs in, whose tree a pre-commit hook leaves dirty
+([§REQ-003-test-isolation.2](../requirements/REQ-003-test-isolation.md#2-under-a-git-hook-exactly-as-under-a-plain-run)).
+
 ## 6. No change is gated on the changelog
 
 Neither a hook nor CI asks a change for a changelog entry, and nothing reads a
