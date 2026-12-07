@@ -108,7 +108,6 @@ fn label(version: &str, crate_dir: &Path, commit: Option<&str>) -> String {
 /// §FS-002-release.5.1: a dev build of a clean tree names its commit as ten
 /// lowercase hexadecimal digits of build metadata, and nothing else.
 #[test]
-#[ignore = "red until #292: a dev build of a clean repository still reports the bare version; implement removes this"]
 fn a_clean_dev_build_names_its_commit() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -117,7 +116,6 @@ fn a_clean_dev_build_names_its_commit() {
 
 /// §FS-002-release.5.1: a tracked file edited in the working tree makes it `.dirty`.
 #[test]
-#[ignore = "red until #292: an unstaged edit to a tracked file is not reported as .dirty; implement removes this"]
 fn an_edited_tracked_file_makes_it_dirty() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -131,7 +129,6 @@ fn an_edited_tracked_file_makes_it_dirty() {
 /// §FS-002-release.5.1: a change staged in the index makes it `.dirty`, which is
 /// the tree a pre-commit hook builds.
 #[test]
-#[ignore = "red until #292: a staged change is not reported as .dirty; implement removes this"]
 fn a_staged_change_makes_it_dirty() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -145,7 +142,6 @@ fn a_staged_change_makes_it_dirty() {
 
 /// §FS-002-release.5.1: untracked and ignored files never make it dirty.
 #[test]
-#[ignore = "red until #292: a tree with only untracked and ignored files does not name its commit; implement removes this"]
 fn untracked_and_ignored_files_leave_it_clean() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -157,7 +153,6 @@ fn untracked_and_ignored_files_leave_it_clean() {
 /// §FS-002-release.5.1: a later commit is named, not the first one, so a label is
 /// HEAD's and not whatever the tree started from.
 #[test]
-#[ignore = "red until #292: a dev build does not name HEAD's commit; implement removes this"]
 fn a_new_commit_is_the_one_named() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -205,7 +200,6 @@ fn a_repository_with_no_commit_reports_the_bare_version() {
 /// §FS-002-release.5.1: where no qualifying git exists, `EPHOR_BUILD_COMMIT` is
 /// the label, used exactly as given, `.dirty` included.
 #[test]
-#[ignore = "red until #292: EPHOR_BUILD_COMMIT is not used where the tree carries no git; implement removes this"]
 fn the_build_variable_names_the_commit_where_there_is_no_git() {
     let dir = tempdir();
     let root = crate_tree(dir.path());
@@ -222,7 +216,6 @@ fn the_build_variable_names_the_commit_where_there_is_no_git() {
 /// §FS-002-release.5.1: qualifying git comes first; the variable does not
 /// override the commit the tree itself names.
 #[test]
-#[ignore = "red until #292: a dev build with qualifying git does not report git's commit over the variable; implement removes this"]
 fn qualifying_git_wins_over_the_build_variable() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -238,7 +231,6 @@ fn qualifying_git_wins_over_the_build_variable() {
 /// §FS-002-release.5.1: a dev build refuses a malformed `EPHOR_BUILD_COMMIT`,
 /// the empty string included, whether or not git supplies the commit.
 #[test]
-#[ignore = "red until #292: a malformed EPHOR_BUILD_COMMIT is accepted rather than failing the dev build; implement removes this"]
 fn a_malformed_build_variable_fails_a_dev_build() {
     let dir = tempdir();
     let bare = crate_tree(&dir.path().join("bare"));
@@ -298,7 +290,6 @@ fn a_release_reads_no_git_and_reports_exactly_its_version() {
 /// the index, so a new commit or a staged change refreshes the label, and every
 /// path it watches exists, since Cargo reads a missing one as always changed.
 #[test]
-#[ignore = "red until #292: a dev build watches nothing, so a new commit never refreshes its label; implement removes this"]
 fn a_clean_dev_build_watches_head_its_ref_and_the_index() {
     let dir = tempdir();
     let root = checkout(dir.path());
@@ -336,7 +327,6 @@ fn a_clean_dev_build_watches_head_its_ref_and_the_index() {
 /// the build recorded rather than reading this checkout's git, whose tree a
 /// pre-commit hook leaves dirty (§REQ-003-test-isolation.2).
 #[test]
-#[ignore = "red until #292: no build script records EPHOR_BUILD_VERSION and --version prints only the manifest version; implement removes this"]
 fn version_prints_the_label_the_build_recorded() {
     let recorded = option_env!("EPHOR_BUILD_VERSION")
         .expect("the build script records EPHOR_BUILD_VERSION for --version to print");

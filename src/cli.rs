@@ -7,8 +7,11 @@ use clap::{Args, Parser, Subcommand};
 /// rather than parsing it and changing nothing (§FS-011-command-line.9).
 /// `--all` is not among them: it is declared by the verbs that read it, so
 /// nothing advertises it where it would mean nothing.
+///
+/// `--version` prints the label the build script recorded: the manifest version,
+/// and for a dev build the commit it was built from (§FS-002-release.5.1).
 #[derive(Parser, Debug)]
-#[command(name = "ephor", version, about)]
+#[command(name = "ephor", version = env!("EPHOR_BUILD_VERSION"), about)]
 pub struct Cli {
     /// Path to the project registry JSON file.
     #[arg(long, global = true)]
