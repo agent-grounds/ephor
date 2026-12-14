@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 use support::*;
 
-const ITEM: &str = "gdev:storage";
+const ITEM: &str = "gdex:storage";
 const PLAN_ID: &str = "inbox";
 const TICKET: &str = "inbox.2";
 
@@ -132,9 +132,9 @@ fn site(older: bool) -> World {
             .join("state/ephor/feed")
             .join(format!("{PROJECT}.json")),
         &json!({"model": 3, "project": PROJECT, "fetched_at": at,
-            "providers": {"gdev": {"fetched_at": at, "ok": true, "matters": [{
+            "providers": {"gdex": {"fetched_at": at, "ok": true, "matters": [{
                 "key": ITEM, "kind": "pr", "placement": {"on": {"project": PROJECT}},
-                "source": "gdev", "title": "Storage migration", "needs_response": false,
+                "source": "gdex", "title": "Storage migration", "needs_response": false,
                 "updated_at": at, "state": "open"}]}}}),
     );
     write_json(

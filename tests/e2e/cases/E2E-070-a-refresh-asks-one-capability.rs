@@ -1,7 +1,7 @@
 //! E2E-070-a-refresh-asks-one-capability: a ticket registered a moment ago is
 //! one `issues` call away from the feed (§FS-011-command-line.9.2).
 //!
-//! The scenario is issue #263's. A project watches `gdev`, a forge extension
+//! The scenario is issue #263's. A project watches `gdex`, a forge extension
 //! answering for both its pull requests and its tickets through two
 //! configuration blocks, and `acme`, a second forge that reports pull requests
 //! only. A branch is registered with the ticket `GR-45248`, and the next step is
@@ -16,7 +16,7 @@
 //! - a plain refresh asks and writes exactly what it did before
 //!   (`plain_refresh_is_unchanged`, which passes before the change and must
 //!   stay green after it);
-//! - `refresh --source gdev --only issues` asks gdev's `issues` alone, leaves
+//! - `refresh --source gdex --only issues` asks gdex's `issues` alone, leaves
 //!   every other answer as it was, and does not make the project read fresh
 //!   (§FS-001-forge-interface.6.1, §FS-011-command-line.12), so an unheld
 //!   rebase sweep still refetches it before it reads (§FS-004-quick-actions.6.1);
@@ -47,15 +47,15 @@ const FIXTURE: &str = concat!(
     "/tests/e2e/fixtures/capability-forge.py"
 );
 const TICKET: &str = "GR-45248";
-const TICKET_ITEM: &str = "gdev:GR-45248";
-const GDEV_PR: &str = "gdev:G/7";
+const TICKET_ITEM: &str = "gdex:GR-45248";
+const GDEX_PR: &str = "gdex:G/7";
 const ACME_PR: &str = "acme:app/9";
 const ORG: &str = "foundation";
 
 /// The two forges as stubs on `PATH`, each handing its calls to the fixture
 /// with its own name, the shared log and the shared control file.
 fn install_forges(world: &World) {
-    for source in ["gdev", "acme"] {
+    for source in ["gdex", "acme"] {
         world.stub(
             &format!("ephor-forge-{source}"),
             &format!(
@@ -67,18 +67,18 @@ fn install_forges(world: &World) {
     }
 }
 
-/// gdev twice — two blocks that report the same pull request — and acme once,
+/// gdex twice — two blocks that report the same pull request — and acme once,
 /// all bound to the project.
 fn bound_blocks() -> Value {
     json!([
-        { "provider": "gdev", "block": "a", "repos": ["G"] },
-        { "provider": "gdev", "block": "b", "repos": ["G"] },
+        { "provider": "gdex", "block": "a", "repos": ["G"] },
+        { "provider": "gdex", "block": "b", "repos": ["G"] },
         { "provider": "acme", "repos": ["app"] }
     ])
 }
 
 /// The project in an organization, so the rebase sweep can be pointed at it,
-/// watching gdev and acme under `ttl` seconds.
+/// watching gdex and acme under `ttl` seconds.
 fn watching(ttl: u64) -> World {
     let world = World::new();
     world.organize(ORG, "Foundation");
@@ -307,13 +307,13 @@ fn replayable_checkout(world: &World) -> std::path::PathBuf {
 fn newly_declared_prs_that_fail_stop_an_actual_replay() {
     let world = watching(600);
     world.configure(json!({"projects": { PROJECT: { "providers": [
-        {"provider": "gdev", "repos": ["G"]}
+        {"provider": "gdex", "repos": ["G"]}
     ]}}}));
     let branch = replayable_checkout(&world);
     write_json(
         &world.path().join("control.json"),
         &json!({
-            "capabilities": {"gdev": {"issues": true}}
+            "capabilities": {"gdex": {"issues": true}}
         }),
     );
     world
@@ -324,13 +324,13 @@ fn newly_declared_prs_that_fail_stop_an_actual_replay() {
     write_json(
         &world.path().join("control.json"),
         &json!({
-            "capabilities": {"gdev": {"issues": true, "pull_requests": true}}, "fail": ["gdev"]
+            "capabilities": {"gdex": {"issues": true, "pull_requests": true}}, "fail": ["gdex"]
         }),
     );
     let failed = run(&world, &["refresh", PROJECT, "--json"]);
     assert_eq!(failed.status.code(), Some(3), "{}", said(&failed));
     let feed = world.feed();
-    let histories = feed["providers"]["gdev"]["histories"].as_array().unwrap();
+    let histories = feed["providers"]["gdex"]["histories"].as_array().unwrap();
     let pulls = histories
         .iter()
         .find(|h| h["capability"] == "pull-requests")
@@ -339,13 +339,13 @@ fn newly_declared_prs_that_fail_stop_an_actual_replay() {
     assert!(pulls["error"].is_string(), "{pulls:#}");
     // A new unanswered requirement cannot establish absence for mark pruning.
     let seen = world.path().join("state/ephor/seen.json");
-    write_json(&seen, &json!({GDEV_PR: "2026-07-30T12:00:00Z"}));
+    write_json(&seen, &json!({GDEX_PR: "2026-07-30T12:00:00Z"}));
     world
         .ephor()
         .args(["mark-read", "--all"])
         .assert()
         .success();
-    assert!(marks(&world).contains_key(GDEV_PR));
+    assert!(marks(&world).contains_key(GDEX_PR));
     let before = git(&world, &branch, &["rev-parse", "HEAD"]);
     clear(&world);
     let swept = run(&world, &["rebase", "--org", ORG, "--act", "--json"]);
@@ -370,13 +370,13 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
         for narrowed in [false, true] {
             let world = watching(600);
             let mut config = json!({"projects": {PROJECT: {"providers": [
-                {"provider": "gdev", "block": "a"}
+                {"provider": "gdex", "block": "a"}
             ]}}});
             world.configure(config.clone());
             let branch = replayable_checkout(&world);
             write_json(
                 &world.path().join("control.json"),
-                &json!({"capabilities": {"gdev": {"issues": true}}}),
+                &json!({"capabilities": {"gdex": {"issues": true}}}),
             );
             world
                 .ephor()
@@ -389,7 +389,7 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
                 // Generate the cache normally, removing only the optional
                 // fields absent before fix-1; reports/times are untouched.
                 let mut cache = previous.clone();
-                let slot = &mut cache["providers"]["gdev"];
+                let slot = &mut cache["providers"]["gdex"];
                 slot.as_object_mut().unwrap().remove("declarations");
                 for history in slot["histories"].as_array_mut().unwrap() {
                     history.as_object_mut().unwrap().remove("retained_only");
@@ -403,10 +403,10 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
             config["projects"][PROJECT]["providers"]
                 .as_array_mut()
                 .unwrap()
-                .push(json!({"provider": "gdev", "block": "b", "command": failed_probe}));
+                .push(json!({"provider": "gdex", "block": "b", "command": failed_probe}));
             world.configure(config.clone());
             let output = if narrowed {
-                refresh_narrowed(&world, &["--source", "gdev", "--only", "issues", "--json"])
+                refresh_narrowed(&world, &["--source", "gdex", "--only", "issues", "--json"])
             } else {
                 run(&world, &["refresh", PROJECT, "--json"])
             };
@@ -416,13 +416,13 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
                 "legacy={legacy}, narrowed={narrowed}: {}",
                 said(&output)
             );
-            let saved = world.feed()["providers"]["gdev"].clone();
+            let saved = world.feed()["providers"]["gdex"].clone();
             assert_eq!(
                 saved["declarations"],
                 json!([["issues"], null]),
                 "{saved:#}"
             );
-            assert_eq!(saved["matters"], previous["providers"]["gdev"]["matters"]);
+            assert_eq!(saved["matters"], previous["providers"]["gdex"]["matters"]);
             let unknown = saved["histories"]
                 .as_array()
                 .unwrap()
@@ -439,19 +439,19 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
                 .unwrap();
             assert_eq!(
                 issues["answered_at"],
-                previous["providers"]["gdev"]["histories"][0]["answered_at"]
+                previous["providers"]["gdex"]["histories"][0]["answered_at"]
             );
             assert_eq!(issues["stale"], true);
             write_json(
                 &world.path().join("state/ephor/seen.json"),
-                &json!({GDEV_PR: "2026-07-30T12:00:00Z"}),
+                &json!({GDEX_PR: "2026-07-30T12:00:00Z"}),
             );
             world
                 .ephor()
                 .args(["mark-read", "--all"])
                 .assert()
                 .success();
-            assert!(marks(&world).contains_key(GDEV_PR));
+            assert!(marks(&world).contains_key(GDEX_PR));
             let before = git(&world, &branch, &["rev-parse", "HEAD"]);
             let swept = run(&world, &["rebase", "--org", ORG, "--act", "--json"]);
             assert_eq!(swept.status.code(), Some(1), "{}", said(&swept));
@@ -469,9 +469,9 @@ fn an_unknown_block_cannot_borrow_legacy_histories_to_allow_replay() {
                 .remove("command");
             world.configure(config);
             let recovered =
-                refresh_narrowed(&world, &["--source", "gdev", "--only", "issues", "--json"]);
+                refresh_narrowed(&world, &["--source", "gdex", "--only", "issues", "--json"]);
             assert!(recovered.status.success(), "{}", said(&recovered));
-            let saved = world.feed()["providers"]["gdev"].clone();
+            let saved = world.feed()["providers"]["gdex"].clone();
             assert_eq!(saved["declarations"], json!([["issues"], ["issues"]]));
             assert!(saved["histories"]
                 .as_array()
@@ -503,13 +503,13 @@ fn a_source_with_only_non_fetch_capabilities_commits_empty_success() {
         .assert()
         .success();
     let previous = world.feed();
-    assert_eq!(ids(&rows(&world)), [ACME_PR, GDEV_PR, TICKET_ITEM]);
+    assert_eq!(ids(&rows(&world)), [ACME_PR, GDEX_PR, TICKET_ITEM]);
     write_json(
         &world.path().join("control.json"),
-        &json!({"capabilities": {"gdev": {"restart": true}}}),
+        &json!({"capabilities": {"gdex": {"restart": true}}}),
     );
     clear(&world);
-    let output = refresh_narrowed(&world, &["--source", "gdev", "--json"]);
+    let output = refresh_narrowed(&world, &["--source", "gdex", "--json"]);
     assert!(output.status.success(), "{}", said(&output));
     let reading = json_of(&output);
     assert_eq!(reading["refreshed"], 1, "{reading:#}");
@@ -521,12 +521,12 @@ fn a_source_with_only_non_fetch_capabilities_commits_empty_success() {
     assert_eq!(
         reading["projects"][0]["answers"],
         json!([
-            {"source": "gdev", "capability": null, "ok": true}
+            {"source": "gdex", "capability": null, "ok": true}
         ])
     );
     assert_eq!(
         calls(&world),
-        ["gdev - capabilities", "gdev - capabilities"]
+        ["gdex - capabilities", "gdex - capabilities"]
     );
     let saved = world.feed();
     assert_eq!(
@@ -535,7 +535,7 @@ fn a_source_with_only_non_fetch_capabilities_commits_empty_success() {
     );
     assert_ne!(saved["fetched_at"], previous["fetched_at"]);
     assert_eq!(saved["providers"]["acme"], previous["providers"]["acme"]);
-    let slot = &saved["providers"]["gdev"];
+    let slot = &saved["providers"]["gdex"];
     assert_eq!(slot["declarations"], json!([[], []]));
     assert_eq!(slot["matters"], json!([]));
     let histories = slot["histories"].as_array().unwrap();
@@ -555,7 +555,7 @@ fn empty_success_keeps_plain_refresh_partial_failure_accounting() {
     for same_source in [false, true] {
         let world = watching(600);
         world.configure(json!({"projects": {PROJECT: {"providers": [
-            {"provider": "gdev", "block": "a"}
+            {"provider": "gdex", "block": "a"}
         ]}}}));
         register_ticket(&world);
         world
@@ -566,15 +566,15 @@ fn empty_success_keeps_plain_refresh_partial_failure_accounting() {
         let previous = world.feed();
         write_json(
             &world.path().join("control.json"),
-            &json!({"capabilities": {"gdev": {"restart": true}}}),
+            &json!({"capabilities": {"gdex": {"restart": true}}}),
         );
         let broken = world.stub(
             "broken-probe",
             "#!/bin/sh\necho 'probe failed' >&2\nexit 1\n",
         );
         world.configure(json!({"projects": {PROJECT: {"providers": [
-            {"provider": "gdev", "block": "a"},
-            {"provider": if same_source { "gdev" } else { "broken" }, "command": broken}
+            {"provider": "gdex", "block": "a"},
+            {"provider": if same_source { "gdex" } else { "broken" }, "command": broken}
         ]}}}));
         let output = run(&world, &["refresh", PROJECT, "--json"]);
         assert_eq!(
@@ -593,15 +593,15 @@ fn empty_success_keeps_plain_refresh_partial_failure_accounting() {
         let saved = world.feed();
         if same_source {
             assert_eq!(
-                saved["providers"]["gdev"]["matters"],
-                previous["providers"]["gdev"]["matters"]
+                saved["providers"]["gdex"]["matters"],
+                previous["providers"]["gdex"]["matters"]
             );
-            assert_eq!(saved["providers"]["gdev"]["stale"], true);
-            assert_eq!(ids(&rows(&world)), [GDEV_PR, TICKET_ITEM]);
+            assert_eq!(saved["providers"]["gdex"]["stale"], true);
+            assert_eq!(ids(&rows(&world)), [GDEX_PR, TICKET_ITEM]);
         } else {
             assert!(rows(&world).is_empty());
             assert_eq!(
-                saved["providers"]["gdev"]["histories"][0]["answered_at"],
+                saved["providers"]["gdex"]["histories"][0]["answered_at"],
                 saved["fetched_at"]
             );
         }
@@ -621,23 +621,23 @@ fn a_non_fetch_block_is_not_asked_for_a_siblings_selected_capability() {
         probe_log.display(),
     ));
     world.configure(json!({"projects": {PROJECT: {"providers": [
-        {"provider": "gdev", "block": "a"},
-        {"provider": "gdev", "command": non_fetch}
+        {"provider": "gdex", "block": "a"},
+        {"provider": "gdex", "command": non_fetch}
     ]}}}));
-    let output = refresh_narrowed(&world, &["--source", "gdev", "--only", "issues", "--json"]);
+    let output = refresh_narrowed(&world, &["--source", "gdex", "--only", "issues", "--json"]);
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(
         std::fs::read_to_string(probe_log).unwrap(),
         "capabilities\n"
     );
-    assert_eq!(asked_by(&calls(&world), "gdev", "a"), ["issues"]);
+    assert_eq!(asked_by(&calls(&world), "gdex", "a"), ["issues"]);
     assert_eq!(ids(&rows(&world)), [TICKET_ITEM]);
     let saved = world.feed();
-    assert_eq!(saved["providers"]["gdev"]["declarations"][1], json!([]));
+    assert_eq!(saved["providers"]["gdex"]["declarations"][1], json!([]));
     assert_eq!(
         json_of(&output)["projects"][0]["answers"],
         json!([
-            {"source": "gdev", "capability": "issues", "ok": true}
+            {"source": "gdex", "capability": "issues", "ok": true}
         ])
     );
 }
@@ -648,14 +648,14 @@ fn a_non_fetch_block_is_not_asked_for_a_siblings_selected_capability() {
 #[test]
 fn declaration_removal_and_mixed_freshness_are_read_per_history() {
     let world = watching(600);
-    world.configure(json!({"projects": { PROJECT: { "providers": [{"provider": "gdev"}]}}}));
+    world.configure(json!({"projects": { PROJECT: { "providers": [{"provider": "gdex"}]}}}));
     register_ticket(&world);
     world
         .ephor()
         .args(["refresh", PROJECT, "--quiet"])
         .assert()
         .success();
-    fail(&world, &["gdev"]);
+    fail(&world, &["gdex"]);
     assert_eq!(
         run(&world, &["refresh", PROJECT, "--json"]).status.code(),
         Some(3)
@@ -663,7 +663,7 @@ fn declaration_removal_and_mixed_freshness_are_read_per_history() {
     fail(&world, &[]);
     world
         .ephor()
-        .args(["refresh", PROJECT, "--source", "gdev", "--only", "issues"])
+        .args(["refresh", PROJECT, "--source", "gdex", "--only", "issues"])
         .assert()
         .success();
     let status = run(&world, &["status", PROJECT, "--cached"]);
@@ -684,17 +684,17 @@ fn declaration_removal_and_mixed_freshness_are_read_per_history() {
     age_the_cache_model(&world);
     world
         .ephor()
-        .args(["refresh", PROJECT, "--source", "gdev", "--only", "issues"])
+        .args(["refresh", PROJECT, "--source", "gdex", "--only", "issues"])
         .assert()
         .success();
     assert!(age_line(&world).contains("never fetched"));
     write_json(
         &world.path().join("control.json"),
-        &json!({"capabilities": {"gdev": {"issues": true}}}),
+        &json!({"capabilities": {"gdex": {"issues": true}}}),
     );
     world
         .ephor()
-        .args(["refresh", PROJECT, "--source", "gdev", "--only", "issues"])
+        .args(["refresh", PROJECT, "--source", "gdex", "--only", "issues"])
         .assert()
         .success();
     assert!(!age_line(&world).contains("never fetched"));
@@ -715,34 +715,34 @@ fn moving_a_site_whole_answer_preserves_its_unasked_rows() {
         let world = watching(600);
         world.register(json!({"territory": ["G"]}));
         world.organize(ORG, "Foundation");
-        world.configure(json!({"sources": [{"provider": "gdev", "repos": ["G"]}],
+        world.configure(json!({"sources": [{"provider": "gdex", "repos": ["G"]}],
             "projects": {PROJECT: {"providers": []}}}));
         world
             .ephor()
             .args(["refresh", PROJECT, "--quiet"])
             .assert()
             .success();
-        assert_eq!(ids(&rows(&world)), [GDEV_PR]);
+        assert_eq!(ids(&rows(&world)), [GDEX_PR]);
         if stale {
-            fail(&world, &["gdev"]);
+            fail(&world, &["gdex"]);
             assert_eq!(
                 run(&world, &["refresh", PROJECT, "--json"]).status.code(),
                 Some(3)
             );
         }
-        let previous = world.feed()["providers"]["gdev"].clone();
+        let previous = world.feed()["providers"]["gdex"].clone();
         register_ticket(&world);
         world.configure(
-            json!({"sources": [], "projects": {PROJECT: {"providers": [{"provider": "gdev"}]}}}),
+            json!({"sources": [], "projects": {PROJECT: {"providers": [{"provider": "gdex"}]}}}),
         );
         fail(&world, &[]);
         world
             .ephor()
-            .args(["refresh", PROJECT, "--source", "gdev", "--only", "issues"])
+            .args(["refresh", PROJECT, "--source", "gdex", "--only", "issues"])
             .assert()
             .success();
-        assert_eq!(ids(&rows(&world)), [GDEV_PR, TICKET_ITEM]);
-        let current = world.feed()["providers"]["gdev"].clone();
+        assert_eq!(ids(&rows(&world)), [GDEX_PR, TICKET_ITEM]);
+        let current = world.feed()["providers"]["gdex"].clone();
         let retained = current["histories"]
             .as_array()
             .unwrap()
@@ -767,10 +767,10 @@ fn moving_a_site_whole_answer_preserves_its_unasked_rows() {
         write_json(&world.registry_path(), &registry);
         world
             .ephor()
-            .args(["refresh", PROJECT, "--source", "gdev", "--only", "issues"])
+            .args(["refresh", PROJECT, "--source", "gdex", "--only", "issues"])
             .assert()
             .success();
-        assert_eq!(ids(&rows(&world)), [GDEV_PR]);
+        assert_eq!(ids(&rows(&world)), [GDEX_PR]);
     }
 }
 
@@ -844,15 +844,15 @@ fn plain_refresh_is_unchanged() {
     let output = run(&world, &["refresh", PROJECT, "--json"]);
     assert_eq!(output.status.code(), Some(4), "{}", said(&output));
 
-    // The calls: each gdev block asks every capability gdev declares, in the
+    // The calls: each gdex block asks every capability gdex declares, in the
     // forge interface's order; acme stops at its first failure. Blocks run
     // concurrently, so the order is pinned per block and the whole as a set.
     let made = calls(&world);
     for block in ["a", "b"] {
         assert_eq!(
-            asked_by(&made, "gdev", block),
+            asked_by(&made, "gdex", block),
             ["pull-requests", "branch-gates", "issues", "notices"],
-            "gdev block {block}: {made:#?}"
+            "gdex block {block}: {made:#?}"
         );
     }
     assert_eq!(
@@ -860,7 +860,7 @@ fn plain_refresh_is_unchanged() {
         ["capabilities", "pull-requests"]
     );
     assert_eq!(
-        asked_by(&made, "gdev", "-"),
+        asked_by(&made, "gdex", "-"),
         ["capabilities", "capabilities"],
         "{made:#?}"
     );
@@ -902,7 +902,7 @@ fn plain_refresh_is_unchanged() {
     // the first block's report wins the tie: a slot is read by source, then
     // block, then capability, whichever run wrote it (§FS-001-forge-interface.6.1).
     let feed = rows(&world);
-    assert_eq!(ids(&feed), [GDEV_PR], "{feed:#?}");
+    assert_eq!(ids(&feed), [GDEX_PR], "{feed:#?}");
     assert_eq!(feed[0]["title"], "Retry window (block a)", "{feed:#?}");
 
     // Inside the TTL, `status` reads the cache and asks nobody, the failing
@@ -914,7 +914,7 @@ fn plain_refresh_is_unchanged() {
 }
 
 /// The reproducer. A ticket registered on a branch reaches the feed through
-/// one `issues` call to gdev, and nothing else is asked: no pull request, no
+/// one `issues` call to gdex, and nothing else is asked: no pull request, no
 /// branch gate, no notice, no acme (§FS-011-command-line.9.2). Everything not
 /// asked keeps its answer and its age, so the project still reads as old as
 /// its pull requests (§FS-011-command-line.12) and an unheld sweep refetches
@@ -940,21 +940,21 @@ fn registered_issue_import_skips_pr_work() {
     // project read fresh is visible.
     sleep(Duration::from_secs(4));
     clear(&world);
-    let narrowed = refresh_narrowed(&world, &["--source", "gdev", "--only", "issues", "--json"]);
+    let narrowed = refresh_narrowed(&world, &["--source", "gdex", "--only", "issues", "--json"]);
     assert_eq!(narrowed.status.code(), Some(0), "{}", said(&narrowed));
 
-    // Only gdev's probe and gdev's `issues`, carrying the registered ticket.
+    // Only gdex's probe and gdex's `issues`, carrying the registered ticket.
     let made = calls(&world);
     for line in &made {
         assert!(
-            line == "gdev - capabilities"
-                || line == &format!("gdev a issues {TICKET}")
-                || line == &format!("gdev b issues {TICKET}"),
-            "a narrowed refresh asked more than gdev's issues: {made:#?}"
+            line == "gdex - capabilities"
+                || line == &format!("gdex a issues {TICKET}")
+                || line == &format!("gdex b issues {TICKET}"),
+            "a narrowed refresh asked more than gdex's issues: {made:#?}"
         );
     }
     for block in ["a", "b"] {
-        assert_eq!(asked_by(&made, "gdev", block), ["issues"], "{made:#?}");
+        assert_eq!(asked_by(&made, "gdex", block), ["issues"], "{made:#?}");
     }
 
     // The JSON says what was asked (§FS-011-command-line.7).
@@ -963,7 +963,7 @@ fn registered_issue_import_skips_pr_work() {
         .as_array()
         .unwrap_or_else(|| panic!("a narrowed refresh lists its answers: {reading:#}"));
     assert!(
-        answers.iter().any(|answer| answer["source"] == "gdev"
+        answers.iter().any(|answer| answer["source"] == "gdex"
             && answer["capability"] == "issues"
             && answer["ok"] == true),
         "{reading:#}"
@@ -971,8 +971,8 @@ fn registered_issue_import_skips_pr_work() {
     assert!(
         answers
             .iter()
-            .all(|answer| answer["source"] == "gdev" && answer["capability"] == "issues"),
-        "only gdev's issues were asked: {reading:#}"
+            .all(|answer| answer["source"] == "gdex" && answer["capability"] == "issues"),
+        "only gdex's issues were asked: {reading:#}"
     );
 
     // The ticket can be acted on, and nothing else left the feed.
@@ -998,12 +998,12 @@ fn registered_issue_import_skips_pr_work() {
         ],
     );
     assert!(laid.status.success(), "{}", said(&laid));
-    assert_eq!(ids(&rows(&world)), [ACME_PR, GDEV_PR, TICKET_ITEM]);
+    assert_eq!(ids(&rows(&world)), [ACME_PR, GDEX_PR, TICKET_ITEM]);
 
     // acme was not asked, so its answer is exactly what it was.
     assert_eq!(world.feed()["providers"]["acme"], acme_before);
 
-    // The project is as old as its oldest history — gdev's pull requests and
+    // The project is as old as its oldest history — gdex's pull requests and
     // acme, both from the first refresh — so `feed` still says so.
     let age = age_line(&world);
     assert!(
@@ -1012,13 +1012,13 @@ fn registered_issue_import_skips_pr_work() {
     );
 
     // And the sweep reads the same age: an unheld sweep refetches the project
-    // before it reads, so gdev's pull requests are asked again.
+    // before it reads, so gdex's pull requests are asked again.
     clear(&world);
     let swept = sweep(&world);
     let made = calls(&world);
     assert!(
         made.iter()
-            .any(|line| line.starts_with("gdev a pull-requests")),
+            .any(|line| line.starts_with("gdex a pull-requests")),
         "the sweep trusted pull requests nobody asked for again: {made:#?}\n{}",
         said(&swept)
     );
@@ -1033,12 +1033,12 @@ fn narrowed_equals_full() {
     register_ticket(&world);
     let full = run(&world, &["refresh", PROJECT, "--quiet"]);
     assert!(full.status.success(), "{}", said(&full));
-    let dispatched = run(&world, &["work", "dispatch", "--item", GDEV_PR, "--json"]);
+    let dispatched = run(&world, &["work", "dispatch", "--item", GDEX_PR, "--json"]);
     assert!(dispatched.status.success(), "{}", said(&dispatched));
     assert_eq!(json_of(&dispatched)["opened"], 1, "{}", said(&dispatched));
     let before = rows(&world);
 
-    let narrowed = refresh_narrowed(&world, &["--source", "gdev", "--only", "issues"]);
+    let narrowed = refresh_narrowed(&world, &["--source", "gdex", "--only", "issues"]);
     assert_eq!(narrowed.status.code(), Some(0), "{}", said(&narrowed));
     assert_eq!(
         rows(&world),
@@ -1054,7 +1054,7 @@ fn narrowed_equals_full() {
 }
 
 /// A capability never asked is not an empty answer. On a cache rebuilt by the
-/// model change, a refresh of gdev's `issues` alone leaves gdev's pull requests
+/// model change, a refresh of gdex's `issues` alone leaves gdex's pull requests
 /// and acme unknown: work does not move, read marks are kept, the project reads
 /// never fetched, and `status` refetches it (§FS-011-command-line.12; the read
 /// marks are §FS-007-matters.5's).
@@ -1064,20 +1064,20 @@ fn never_asked_is_not_gone() {
     register_ticket(&world);
     let full = run(&world, &["refresh", PROJECT, "--quiet"]);
     assert!(full.status.success(), "{}", said(&full));
-    let dispatched = run(&world, &["work", "dispatch", "--item", GDEV_PR, "--json"]);
+    let dispatched = run(&world, &["work", "dispatch", "--item", GDEX_PR, "--json"]);
     assert!(dispatched.status.success(), "{}", said(&dispatched));
     let marked = run(&world, &["mark-read", "--all"]);
     assert!(marked.status.success(), "{}", said(&marked));
-    assert!(marks(&world).contains_key(GDEV_PR) && marks(&world).contains_key(ACME_PR));
+    assert!(marks(&world).contains_key(GDEX_PR) && marks(&world).contains_key(ACME_PR));
 
     age_the_cache_model(&world);
     clear(&world);
-    let narrowed = refresh_narrowed(&world, &["--source", "gdev", "--only", "issues"]);
+    let narrowed = refresh_narrowed(&world, &["--source", "gdex", "--only", "issues"]);
     assert_eq!(narrowed.status.code(), Some(0), "{}", said(&narrowed));
     assert!(
         calls(&world)
             .iter()
-            .all(|line| line == "gdev - capabilities" || line.contains(" issues")),
+            .all(|line| line == "gdex - capabilities" || line.contains(" issues")),
         "{:#?}",
         calls(&world)
     );
@@ -1091,7 +1091,7 @@ fn never_asked_is_not_gone() {
     assert!(marked.status.success(), "{}", said(&marked));
     let kept = marks(&world);
     assert!(
-        kept.contains_key(GDEV_PR) && kept.contains_key(ACME_PR),
+        kept.contains_key(GDEX_PR) && kept.contains_key(ACME_PR),
         "mark-read pruned the read marks of matters nobody asked about: {kept:#?}"
     );
 
@@ -1107,14 +1107,14 @@ fn never_asked_is_not_gone() {
     assert!(
         calls(&world)
             .iter()
-            .any(|line| line.starts_with("gdev a pull-requests")),
+            .any(|line| line.starts_with("gdex a pull-requests")),
         "status read a project with a never-asked history as fresh: {:#?}",
         calls(&world)
     );
 }
 
 /// "Never asked" is judged from the project's bindings, not from what the
-/// cache holds. On a rebuilt cache, `--source gdev` alone asks all of gdev, but
+/// cache holds. On a rebuilt cache, `--source gdex` alone asks all of gdex, but
 /// acme is bound and has no history: the project must not read fresh, the
 /// sweep must not skip its refetch, and acme's read marks stay
 /// (§FS-011-command-line.12, §FS-004-quick-actions.6.1).
@@ -1128,18 +1128,18 @@ fn a_bound_source_with_no_history_is_never_asked() {
 
     age_the_cache_model(&world);
     clear(&world);
-    let narrowed = refresh_narrowed(&world, &["--source", "gdev"]);
+    let narrowed = refresh_narrowed(&world, &["--source", "gdex"]);
     assert_eq!(narrowed.status.code(), Some(0), "{}", said(&narrowed));
     let made = calls(&world);
     assert!(
-        made.iter().all(|line| line.starts_with("gdev ")),
-        "--source gdev asked another source: {made:#?}"
+        made.iter().all(|line| line.starts_with("gdex ")),
+        "--source gdex asked another source: {made:#?}"
     );
     for block in ["a", "b"] {
         assert_eq!(
-            asked_by(&made, "gdev", block),
+            asked_by(&made, "gdex", block),
             ["pull-requests", "branch-gates", "issues", "notices"],
-            "--source gdev asks every capability of gdev: {made:#?}"
+            "--source gdex asks every capability of gdex: {made:#?}"
         );
     }
 
@@ -1207,7 +1207,7 @@ fn narrowing_is_refused_before_any_data_call() {
 
     refuses(&["--only", "issues"], "--source", false);
     for name in ["capabilities", "failures", "restart", "everything"] {
-        refuses(&["--source", "gdev", "--only", name], name, false);
+        refuses(&["--source", "gdex", "--only", name], name, false);
     }
     refuses(
         &["--source", "github-prs", "--only", "pull-requests"],
@@ -1223,32 +1223,32 @@ fn narrowing_is_refused_before_any_data_call() {
     install_forges(&site);
     site.configure(json!({
         "sources": [
-            { "provider": "gdev", "block": "a", "repos": ["G"] },
+            { "provider": "gdex", "block": "a", "repos": ["G"] },
             { "provider": "acme", "repos": ["app"] }
         ],
         "projects": { PROJECT: { "providers": [] } }
     }));
     clear(&site);
-    let output = refresh_narrowed(&site, &["--source", "gdev", "--only", "notices"]);
+    let output = refresh_narrowed(&site, &["--source", "gdex", "--only", "notices"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
-        !stderr(&output).contains("unexpected argument") && stderr(&output).contains("gdev"),
+        !stderr(&output).contains("unexpected argument") && stderr(&output).contains("gdex"),
         "{}",
         said(&output)
     );
     assert!(calls(&site).is_empty(), "{:#?}", calls(&site));
 
     clear(&site);
-    let whole = refresh_narrowed(&site, &["--source", "gdev"]);
+    let whole = refresh_narrowed(&site, &["--source", "gdex"]);
     assert_eq!(whole.status.code(), Some(0), "{}", said(&whole));
     let made = calls(&site);
     assert_eq!(
-        asked_by(&made, "gdev", "a"),
+        asked_by(&made, "gdex", "a"),
         ["pull-requests", "branch-gates", "issues", "notices"],
         "{made:#?}"
     );
     assert!(
-        made.iter().all(|line| line.starts_with("gdev ")),
+        made.iter().all(|line| line.starts_with("gdex ")),
         "a site source named alone asked another site source: {made:#?}"
     );
 }
@@ -1305,8 +1305,8 @@ fn a_narrowed_refresh_reads_no_store_and_probes_no_pool() {
         &PLAN.replace("**State:** pending", "**State:** completed"),
     );
     for narrowing in [
-        &["--source", "gdev"][..],
-        &["--source", "gdev", "--only", "issues"],
+        &["--source", "gdex"][..],
+        &["--source", "gdex", "--only", "issues"],
     ] {
         let mut args = narrowing.to_vec();
         args.push("--json");
@@ -1317,8 +1317,8 @@ fn a_narrowed_refresh_reads_no_store_and_probes_no_pool() {
             .as_array()
             .unwrap_or_else(|| panic!("{narrowing:?} lists its answers: {reading:#}"));
         assert!(
-            !answers.is_empty() && answers.iter().all(|answer| answer["source"] == "gdev"),
-            "{narrowing:?} answered for gdev alone: {reading:#}"
+            !answers.is_empty() && answers.iter().all(|answer| answer["source"] == "gdex"),
+            "{narrowing:?} answered for gdex alone: {reading:#}"
         );
         assert_eq!(asked_pool(), 1, "{narrowing:?} probed a pool's headroom");
         assert_eq!(
@@ -1350,7 +1350,7 @@ fn a_site_write_stamps_only_the_projects_the_run_asked() {
         .push(other);
     write_json(&world.registry_path(), &registry);
     world.configure(json!({
-        "sources": [{ "provider": "gdev", "block": "a", "repos": ["G"] }],
+        "sources": [{ "provider": "gdex", "block": "a", "repos": ["G"] }],
         "projects": {
             PROJECT: { "providers": [] },
             OTHER: { "providers": [] }

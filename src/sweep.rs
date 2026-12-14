@@ -1165,7 +1165,7 @@ mod tests {
         use crate::feed::history::History;
         let config: StatusConfig = serde_json::from_value(json!({
             "projects": { "widget": { "providers": [
-                { "provider": "gdev" },
+                { "provider": "gdex" },
                 { "provider": "acme" },
                 { "provider": "custom-status", "command": "true" }
             ] } }
@@ -1181,9 +1181,9 @@ mod tests {
             histories,
             ..ProviderSlot::default()
         };
-        let feed = |gdev: Vec<History>, acme: Option<Vec<History>>| ProjectFeed {
+        let feed = |gdex: Vec<History>, acme: Option<Vec<History>>| ProjectFeed {
             project: "widget".to_string(),
-            providers: [("gdev", Some(gdev)), ("acme", acme)]
+            providers: [("gdex", Some(gdex)), ("acme", acme)]
                 .into_iter()
                 .filter_map(|(name, histories)| Some((name.to_string(), slot(histories?))))
                 .collect(),
@@ -1194,7 +1194,7 @@ mod tests {
         // Every pull-request history answered; a failed `issues` and a
         // custom status never asked stop nothing.
         let issues_failed = History {
-            error: Some("gdev: HTTP 503".to_string()),
+            error: Some("gdex: HTTP 503".to_string()),
             ..answered(Some("issues"))
         };
         let read = feed(
@@ -1214,7 +1214,7 @@ mod tests {
         );
         assert_eq!(
             unanswered_pull_requests(&config, "widget", &stale),
-            ["gdev"]
+            ["gdex"]
         );
 
         // A `pull-requests` never asked stops it.
@@ -1231,7 +1231,7 @@ mod tests {
         );
         assert_eq!(
             unanswered_pull_requests(&config, "widget", &never),
-            ["gdev"]
+            ["gdex"]
         );
 
         // A bound forge with no history in the cache stops it.

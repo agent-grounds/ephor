@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(crate::git::remote(&repo), "fork");
     }
 
-    /// The graal shape: the project type declares one base per repository and
+    /// The grain shape: the project type declares one base per repository and
     /// writes it `{branch}`, which nothing expands before a fold reads it. Left
     /// verbatim it asked git for a ref called `{branch}`, so every repository
     /// answered "cannot measure" and no count was ever shown

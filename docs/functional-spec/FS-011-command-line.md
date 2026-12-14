@@ -602,7 +602,7 @@ never asked for everything in its place.
 what was asked "this branch's pull requests, their threads and gate" — never
 "the branch's stream" or "the branch", since nothing else keyed to the branch
 is asked. A run prints, per source asked,
-``graal: asked gdev for fix/foo's pull requests, their threads and gate: 1 pull request``.
+``grain: asked gdex for fix/foo's pull requests, their threads and gate: 1 pull request``.
 Under `--json` each `answers` entry carries `head` ([§FS-011-command-line.7](FS-011-command-line.md#7---json-is-the-same-answer-not-a-second-one)).
 
 **What it leaves as it was.** Every declared history keeps its reports and its
@@ -895,14 +895,14 @@ nothing.
 
 Only what a run asked is re-stamped. The site sources' write at the end of a
 refresh puts their histories into every project's file, but stamps `fetched_at`
-only on the projects the run asked: `ephor refresh graal` no longer makes every
+only on the projects the run asked: `ephor refresh grain` no longer makes every
 other project read as just fetched, and each reads as old as it is. A refresh
 narrowed by [§FS-011-command-line.9.2](FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability) stamps the histories it asked and no
-other, so after `ephor refresh graal --source gdev --only issues` the project
+other, so after `ephor refresh grain --source gdex --only issues` the project
 still reads as old as its pull-request history, and `feed` still prints this
 line for it.
 A branch history ([§FS-001-forge-interface.6.1.1](FS-001-forge-interface.md#611-one-heads-pull-requests-are-a-history-of-their-own)) is not a declared history,
-so `ephor refresh graal --branch fix/foo` makes neither the project nor any
+so `ephor refresh grain --branch fix/foo` makes neither the project nor any
 other branch read fresh, and this line still prints after it.
 
 Every cached row is still printed, standard output does not change — the prose

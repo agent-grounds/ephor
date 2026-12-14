@@ -449,8 +449,8 @@ case "$args" in
     exit 1
     ;;
   *"search(query:"*"label:priority state:open"*)
-    ours='{"number": 101, "title": "Metadata for Netty 4.2", "url": "https://github.com/oracle/graalvm-reachability-metadata/issues/101", "updatedAt": "2026-08-01T09:00:00Z", "state": "OPEN", "repository": {"nameWithOwner": "oracle/graalvm-reachability-metadata"}, "comments": {"totalCount": 0}, "author": {"login": "tester"}}'
-    theirs='{"number": 102, "title": "Reflection config drifts", "url": "https://github.com/oracle/graalvm-reachability-metadata/issues/102", "updatedAt": "2026-08-01T11:00:00Z", "state": "OPEN", "repository": {"nameWithOwner": "oracle/graalvm-reachability-metadata"}, "comments": {"totalCount": 1}, "author": {"login": "stranger"}}'
+    ours='{"number": 101, "title": "Metadata for Netty 4.2", "url": "https://github.com/example/reachability-metadata/issues/101", "updatedAt": "2026-08-01T09:00:00Z", "state": "OPEN", "repository": {"nameWithOwner": "example/reachability-metadata"}, "comments": {"totalCount": 0}, "author": {"login": "tester"}}'
+    theirs='{"number": 102, "title": "Reflection config drifts", "url": "https://github.com/example/reachability-metadata/issues/102", "updatedAt": "2026-08-01T11:00:00Z", "state": "OPEN", "repository": {"nameWithOwner": "example/reachability-metadata"}, "comments": {"totalCount": 1}, "author": {"login": "stranger"}}'
     printf '{"data":{"q0":%s}}' "$(conn "$ours,$theirs")"
     ;;
   *graphql*issue*comments*)
@@ -464,8 +464,8 @@ fields = re.findall(r'(c\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{issue
 assert fields, "expected aliased issue comment reads"
 # §FS-001-forge-interface.8.3: aliases name distinct issue conversations.
 conversations = {
-    ("oracle/graalvm-reachability-metadata", 101): [],
-    ("oracle/graalvm-reachability-metadata", 102): [{"id": "IC_9", "author": {"login": "stranger"}, "body": "still reproducing?", "createdAt": "2026-08-01T11:00:00Z", "reactions": {"nodes": []}}],
+    ("example/reachability-metadata", 101): [],
+    ("example/reachability-metadata", 102): [{"id": "IC_9", "author": {"login": "stranger"}, "body": "still reproducing?", "createdAt": "2026-08-01T11:00:00Z", "reactions": {"nodes": []}}],
 }
 data = {alias: {"issue": {"comments": {"nodes": conversations[(f"{owner}/{name}", int(number))]}}}
         for alias, owner, name, number in fields}
@@ -542,7 +542,7 @@ fn a_followed_label_brings_issues_nobody_is_in_under_the_role_of_their_author() 
 
     let mine = items
         .iter()
-        .find(|item| item["key"] == "github-issues:oracle/graalvm-reachability-metadata#101")
+        .find(|item| item["key"] == "github-issues:example/reachability-metadata#101")
         .expect("the labelled issue the user opened");
     assert_eq!(mine["kind"], "issue");
     assert_eq!(mine["role"], "author");
@@ -552,7 +552,7 @@ fn a_followed_label_brings_issues_nobody_is_in_under_the_role_of_their_author() 
     // arrives — under the participating role.
     let theirs = items
         .iter()
-        .find(|item| item["key"] == "github-issues:oracle/graalvm-reachability-metadata#102")
+        .find(|item| item["key"] == "github-issues:example/reachability-metadata#102")
         .expect("the labelled issue the user has never touched");
     assert_eq!(theirs["role"], "reviewer");
     assert_eq!(theirs["state"], "open");

@@ -11,11 +11,11 @@ use crate::feed::history::History;
 
 fn config() -> StatusConfig {
     serde_json::from_value(json!({
-        "sources": [{ "provider": "gmail" }, { "provider": "gdev", "block": "site" }],
+        "sources": [{ "provider": "gmail" }, { "provider": "gdex", "block": "site" }],
         "projects": {
-            "graal": { "providers": [
-                { "provider": "gdev", "block": "a" },
-                { "provider": "gdev", "block": "b" },
+            "grain": { "providers": [
+                { "provider": "gdex", "block": "a" },
+                { "provider": "gdex", "block": "b" },
                 { "provider": "acme" },
                 { "provider": "github-prs", "repos": ["acme/app"] }
             ] },
@@ -25,16 +25,16 @@ fn config() -> StatusConfig {
     .unwrap()
 }
 
-/// graal's cache: gdev declared pull requests and issues.
+/// grain's cache: gdex declared pull requests and issues.
 fn feeds() -> Vec<ProjectFeed> {
     let history = |capability: &str| History {
         capability: Some(capability.to_string()),
         ..History::default()
     };
     vec![ProjectFeed {
-        project: "graal".to_string(),
+        project: "grain".to_string(),
         providers: BTreeMap::from([(
-            "gdev".to_string(),
+            "gdex".to_string(),
             ProviderSlot {
                 histories: vec![history("pull-requests"), history("issues")],
                 ..ProviderSlot::default()
@@ -65,29 +65,29 @@ fn listed(picker: &RefreshPicker) -> Vec<(&str, Vec<&str>)> {
 #[test]
 fn the_picker_offers_what_the_command_line_would_take() {
     assert_eq!(
-        listed(&picker(&["graal"])),
+        listed(&picker(&["grain"])),
         [
-            ("gdev", vec!["pull-requests", "issues"]),
+            ("gdex", vec!["pull-requests", "issues"]),
             ("acme", FETCHES.to_vec()),
             ("github-prs", vec![]),
             ("gmail", vec![]),
         ]
     );
-    // Over both projects, gdev reaches `other` through the site's binding,
+    // Over both projects, gdex reaches `other` through the site's binding,
     // where `--only` is refused: only its whole answer is offered.
-    let both = picker(&["graal", "other"]);
-    assert_eq!(listed(&both)[0], ("gdev", vec![]));
+    let both = picker(&["grain", "other"]);
+    assert_eq!(listed(&both)[0], ("gdex", vec![]));
     // Over a project that binds nothing, only the site's sources, by name.
     let bare = picker(&["other"]);
     let names: Vec<&str> = listed(&bare).iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, ["gdev", "gmail"]);
+    assert_eq!(names, ["gdex", "gmail"]);
 }
 
 /// A source, then its whole answer or one capability: the choice is the
 /// request `--source NAME [--only CAP]` makes.
 #[test]
 fn choosing_a_source_then_an_answer_is_the_narrowed_request() {
-    let mut picker = picker(&["graal"]);
+    let mut picker = picker(&["grain"]);
     assert!(matches!(
         picker.handle_key(KeyCode::Enter),
         PickerOutcome::Stay
@@ -99,7 +99,7 @@ fn choosing_a_source_then_an_answer_is_the_narrowed_request() {
         PickerOutcome::Refresh(narrowed) => assert_eq!(
             narrowed,
             Narrowed {
-                source: "gdev".to_string(),
+                source: "gdex".to_string(),
                 only: Some("issues"),
                 head: None,
             }
@@ -108,7 +108,7 @@ fn choosing_a_source_then_an_answer_is_the_narrowed_request() {
     }
 
     // Back out, to acme, and its whole answer.
-    let mut picker = super::tests::picker(&["graal"]);
+    let mut picker = super::tests::picker(&["grain"]);
     picker.handle_key(KeyCode::Char('j'));
     picker.handle_key(KeyCode::Enter);
     picker.handle_key(KeyCode::Char('h'));
@@ -122,7 +122,7 @@ fn choosing_a_source_then_an_answer_is_the_narrowed_request() {
     }
 
     // The cursor stays on the list, and Esc closes.
-    let mut picker = super::tests::picker(&["graal"]);
+    let mut picker = super::tests::picker(&["grain"]);
     for _ in 0..10 {
         picker.handle_key(KeyCode::Char('j'));
     }
@@ -138,11 +138,11 @@ fn choosing_a_source_then_an_answer_is_the_narrowed_request() {
 #[test]
 fn a_narrowed_request_reads_as_its_flags() {
     let narrowed = Narrowed {
-        source: "gdev".to_string(),
+        source: "gdex".to_string(),
         only: Some("issues"),
         head: None,
     };
-    assert_eq!(narrowed.flags(), "--source gdev --only issues");
+    assert_eq!(narrowed.flags(), "--source gdex --only issues");
 }
 
 /// Opened on a row placed on a branch, each forge reached out of process
@@ -152,7 +152,7 @@ fn a_narrowed_request_reads_as_its_flags() {
 /// (§FS-011-command-line.9.2.1).
 #[test]
 fn a_branch_row_offers_its_pull_requests_from_each_forge_reached_out_of_process() {
-    let picker = picker(&["graal"]).on_branch(&config(), "graal", "fix/foo");
+    let picker = picker(&["grain"]).on_branch(&config(), "grain", "fix/foo");
     let offered: Vec<(&str, bool)> = picker
         .sources
         .iter()
@@ -161,29 +161,29 @@ fn a_branch_row_offers_its_pull_requests_from_each_forge_reached_out_of_process(
     assert_eq!(
         offered,
         [
-            ("gdev", true),
+            ("gdex", true),
             ("acme", true),
             ("github-prs", false),
             ("gmail", false)
         ]
     );
-    assert_eq!(picker.branch_project(), Some("graal"));
+    assert_eq!(picker.branch_project(), Some("grain"));
 
-    // gdev: whole answer, pull-requests, issues, then the branch's.
-    let mut gdev = picker;
-    gdev.handle_key(KeyCode::Enter);
+    // gdex: whole answer, pull-requests, issues, then the branch's.
+    let mut gdex = picker;
+    gdex.handle_key(KeyCode::Enter);
     assert_eq!(
-        gdev.answers().last().map(String::as_str),
-        Some("gdev  fix/foo's pull requests, their threads and gate")
+        gdex.answers().last().map(String::as_str),
+        Some("gdex  fix/foo's pull requests, their threads and gate")
     );
     for _ in 0..10 {
-        gdev.handle_key(KeyCode::Char('j'));
+        gdex.handle_key(KeyCode::Char('j'));
     }
-    match gdev.handle_key(KeyCode::Enter) {
+    match gdex.handle_key(KeyCode::Enter) {
         PickerOutcome::Refresh(narrowed) => {
             assert_eq!(narrowed.head.as_deref(), Some("fix/foo"));
             assert_eq!(narrowed.only, None);
-            assert_eq!(narrowed.flags(), "--source gdev --branch fix/foo");
+            assert_eq!(narrowed.flags(), "--source gdex --branch fix/foo");
             assert!(narrowed
                 .said()
                 .contains("fix/foo's pull requests, their threads and gate"));
@@ -192,10 +192,10 @@ fn a_branch_row_offers_its_pull_requests_from_each_forge_reached_out_of_process(
     }
 
     // The whole answer stays what it was, and with no branch there is no entry.
-    let mut plain = super::tests::picker(&["graal"]);
+    let mut plain = super::tests::picker(&["grain"]);
     plain.handle_key(KeyCode::Enter);
     assert_eq!(plain.answers().len(), 3);
-    let mut github = super::tests::picker(&["graal"]).on_branch(&config(), "graal", "fix/foo");
+    let mut github = super::tests::picker(&["grain"]).on_branch(&config(), "grain", "fix/foo");
     github.handle_key(KeyCode::Char('j'));
     github.handle_key(KeyCode::Char('j'));
     github.handle_key(KeyCode::Enter);

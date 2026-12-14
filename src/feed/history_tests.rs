@@ -13,7 +13,7 @@ fn report(key: &str) -> Matter {
         key: SubjectKey::stated(key),
         kind: crate::feed::model::ItemKind::Pr,
         placement: crate::matter::Placement::on("widget"),
-        source: "gdev".to_string(),
+        source: "gdex".to_string(),
         title: key.to_string(),
         role: None,
         url: None,
@@ -37,7 +37,7 @@ fn keys(slot: &ProviderSlot) -> Vec<String> {
 }
 
 const FAILED: Failure = Failure {
-    message: "gdev: HTTP 503",
+    message: "gdex: HTTP 503",
     unreachable: false,
 };
 
@@ -122,11 +122,11 @@ fn a_failed_answer_to_one_capability_keeps_its_last_good() {
     assert_eq!(issues.asked_at, Some(at(60)), "asked, though it failed");
     assert_eq!(issues.answered_at, Some(at(0)), "last-good time kept");
     assert!(issues.stale, "its reports are last-good");
-    assert_eq!(issues.error.as_deref(), Some("gdev: HTTP 503"));
+    assert_eq!(issues.error.as_deref(), Some("gdex: HTTP 503"));
     let pulls = failed.history(Some("pull-requests")).unwrap();
     assert_eq!(pulls, full.history(Some("pull-requests")).unwrap());
     assert!(!failed.ok && failed.stale);
-    assert_eq!(failed.error.as_deref(), Some("gdev: HTTP 503"));
+    assert_eq!(failed.error.as_deref(), Some("gdex: HTTP 503"));
 }
 
 /// A source asked whole that did not answer completely rolls back whole:
@@ -141,11 +141,11 @@ fn a_source_asked_whole_rolls_back_every_history() {
         assert_eq!(history.asked_at, Some(at(60)), "{history:?}");
         assert_eq!(history.answered_at, Some(at(0)), "{history:?}");
         assert!(history.stale, "{history:?}");
-        assert_eq!(history.error.as_deref(), Some("gdev: HTTP 503"));
+        assert_eq!(history.error.as_deref(), Some("gdex: HTTP 503"));
     }
     assert_eq!(failed.histories.len(), 2, "no history dropped or added");
     // Read as the slot always read: one diagnosis, last-good time kept.
-    assert_eq!(failed.error.as_deref(), Some("gdev: HTTP 503"));
+    assert_eq!(failed.error.as_deref(), Some("gdex: HTTP 503"));
     assert_eq!(failed.fetched_at, Some(at(0)));
 
     // With nothing to keep, failure is explicit and nothing is invented.
@@ -249,11 +249,11 @@ fn a_failed_whole_answer_keeps_new_requirements_and_removed_reports() {
         retained.retained_only = true;
         assert_eq!(narrowed.history(Some("pull-requests")), Some(&retained));
         let feed = crate::feed::cache::ProjectFeed {
-            providers: std::collections::BTreeMap::from([("gdev".to_string(), narrowed)]),
+            providers: std::collections::BTreeMap::from([("gdex".to_string(), narrowed)]),
             ..Default::default()
         };
-        assert_eq!(crate::feed::age::age(Some(&feed), &["gdev"]), Some(at(180)));
-        assert!(!crate::feed::age::never_asked(Some(&feed), &["gdev"]));
+        assert_eq!(crate::feed::age::age(Some(&feed), &["gdex"]), Some(at(180)));
+        assert!(!crate::feed::age::never_asked(Some(&feed), &["gdex"]));
     }
 }
 
@@ -340,7 +340,7 @@ fn a_fresh_issue_does_not_inherit_an_unrelated_pr_failure() {
         Ok(vec![vec![report("ticket")]]),
     );
     let mut feed = crate::feed::cache::ProjectFeed {
-        providers: std::collections::BTreeMap::from([("gdev".to_string(), fresh)]),
+        providers: std::collections::BTreeMap::from([("gdex".to_string(), fresh)]),
         ..Default::default()
     };
     assert!(feed.is_stale(&report("a-pr").as_item()));

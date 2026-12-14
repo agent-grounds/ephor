@@ -2,19 +2,19 @@
 //! branch's pull request current for the cost of that branch
 //! (§FS-011-command-line.9.2.1).
 //!
-//! The scenario is issue #276's. A project watches `gdev`, a forge extension
+//! The scenario is issue #276's. A project watches `gdex`, a forge extension
 //! that reports pull requests on several heads through two configuration
 //! blocks and has declared it can be asked by head
 //! (§FS-001-forge-interface.1), and `acme`, a second forge that has not. A
 //! reader wants a terminal header showing the pull request of the branch they
 //! are on, its gate and its waiting threads, every few minutes. Before this
-//! change the narrowest question ephor could ask was `--source gdev --only
+//! change the narrowest question ephor could ask was `--source gdex --only
 //! pull-requests`: every pull request with its threads and gate, which is ten
 //! minutes on the reporter's project.
 //!
 //! What this case pins:
 //!
-//! - `refresh <project> --branch fix/foo` asks each declaring gdev block one
+//! - `refresh <project> --branch fix/foo` asks each declaring gdex block one
 //!   `pull-requests` call carrying `head`, and nothing else; acme is never
 //!   handed `head` and is named rather than asked;
 //! - the answer is a history of its own (§FS-001-forge-interface.6.1.1): the
@@ -60,7 +60,7 @@ const FOO: &str = "fix/foo";
 const ASKED: &str = "fix/foo's pull requests, their threads and gate";
 
 fn install_forges(world: &World) {
-    for source in ["gdev", "acme"] {
+    for source in ["gdex", "acme"] {
         world.stub(
             &format!("ephor-forge-{source}"),
             &format!(
@@ -74,20 +74,20 @@ fn install_forges(world: &World) {
 
 fn bound_blocks() -> Value {
     json!([
-        { "provider": "gdev", "block": "a", "repos": ["G"] },
-        { "provider": "gdev", "block": "b", "repos": ["G"] },
+        { "provider": "gdex", "block": "a", "repos": ["G"] },
+        { "provider": "gdex", "block": "b", "repos": ["G"] },
         { "provider": "acme", "repos": ["app"] }
     ])
 }
 
-/// What gdev declares when it can be asked by head.
-fn gdev_by_head() -> Value {
+/// What gdex declares when it can be asked by head.
+fn gdex_by_head() -> Value {
     json!({"pull_requests": true, "pull_requests_by_head": true, "conversation": true,
            "gate": true, "branch_gate": true, "issues": true, "notices": true})
 }
 
 /// The project, in an organization so the rebase sweep can be pointed at it,
-/// watching gdev and acme under `ttl` seconds, with gdev reporting `pulls`.
+/// watching gdex and acme under `ttl` seconds, with gdex reporting `pulls`.
 fn watching(ttl: u64, pulls: Value) -> World {
     let world = World::new();
     world.organize(ORG, "Foundation");
@@ -96,15 +96,15 @@ fn watching(ttl: u64, pulls: Value) -> World {
         "defaults": { "ttl_seconds": ttl },
         "projects": { PROJECT: { "providers": bound_blocks() } }
     }));
-    control(&world, json!({ "pulls": { "gdev": pulls } }));
+    control(&world, json!({ "pulls": { "gdex": pulls } }));
     world
 }
 
-/// A gdev pull request `G/<number>` on `head`, with a thread waiting and a gate.
+/// A gdex pull request `G/<number>` on `head`, with a thread waiting and a gate.
 fn pull(number: &str, head: Option<&str>, title: &str) -> Value {
     let mut pull = json!({
         "id": format!("G/{number}"), "repo": "G", "number": number,
-        "title": title, "url": format!("https://gdev.example/pr/{number}"),
+        "title": title, "url": format!("https://gdex.example/pr/{number}"),
         "updated_at": STAMP, "role": "author", "state": "open", "cited": false,
         "threads": [{"messages": [
             {"author": "Bo", "text": "does it reset?", "when": STAMP, "mine": false}]}],
@@ -124,11 +124,11 @@ fn control_path(world: &World) -> std::path::PathBuf {
     world.path().join("control.json")
 }
 
-/// Replace the control file, keeping gdev's declaration of `head` unless the
-/// new one names gdev's capabilities itself.
+/// Replace the control file, keeping gdex's declaration of `head` unless the
+/// new one names gdex's capabilities itself.
 fn control(world: &World, mut value: Value) {
     if value.get("capabilities").is_none() {
-        value["capabilities"] = json!({ "gdev": gdev_by_head() });
+        value["capabilities"] = json!({ "gdex": gdex_by_head() });
     }
     write_json(&control_path(world), &value);
 }
@@ -207,9 +207,9 @@ fn status_line(world: &World, title: &str) -> String {
         .to_string()
 }
 
-/// gdev's branch histories in the cache, by head.
+/// gdex's branch histories in the cache, by head.
 fn heads(world: &World) -> Vec<Value> {
-    world.feed()["providers"]["gdev"]["heads"]
+    world.feed()["providers"]["gdex"]["heads"]
         .as_array()
         .cloned()
         .unwrap_or_default()
@@ -243,7 +243,7 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
     sleep(Duration::from_secs(4));
     control(
         &world,
-        json!({ "pulls": { "gdev": [
+        json!({ "pulls": { "gdex": [
             pull("5", Some(FOO), "Retry window, gate green"),
             pull("6", Some("fix/bar"), "Cache key, edited"),
         ] } }),
@@ -256,15 +256,15 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
     let made = calls(&world);
     for line in &made {
         assert!(
-            line == "gdev - capabilities"
+            line == "gdex - capabilities"
                 || line == "acme - capabilities"
-                || line == &format!("gdev a pull-requests head={FOO}")
-                || line == &format!("gdev b pull-requests head={FOO}"),
-            "a branch refresh asked more than gdev's pull requests on {FOO}: {made:#?}"
+                || line == &format!("gdex a pull-requests head={FOO}")
+                || line == &format!("gdex b pull-requests head={FOO}"),
+            "a branch refresh asked more than gdex's pull requests on {FOO}: {made:#?}"
         );
     }
     for block in ["a", "b"] {
-        let asked = format!("gdev {block} pull-requests head={FOO}");
+        let asked = format!("gdex {block} pull-requests head={FOO}");
         assert_eq!(
             made.iter().filter(|line| **line == asked).count(),
             1,
@@ -280,7 +280,7 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
     let asked = answers(&output);
     assert!(!asked.is_empty(), "{}", said(&output));
     for answer in &asked {
-        assert_eq!(answer["source"], "gdev", "{answer:#}");
+        assert_eq!(answer["source"], "gdex", "{answer:#}");
         assert_eq!(answer["capability"], "pull-requests", "{answer:#}");
         assert_eq!(answer["head"], FOO, "{answer:#}");
         assert_eq!(answer["ok"], true, "{answer:#}");
@@ -290,8 +290,8 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
         titles(&world),
         [
             row("acme:app/9", "Acme change"),
-            row("gdev:G/5", "Retry window, gate green"),
-            row("gdev:G/6", "Cache key"),
+            row("gdex:G/5", "Retry window, gate green"),
+            row("gdex:G/6", "Cache key"),
         ],
         "only fix/foo's row moved"
     );
@@ -313,7 +313,7 @@ fn a_branch_refresh_asks_that_heads_pull_requests_and_nothing_else() {
     let swept = run(&world, &["rebase", "--org", ORG, "--act"]);
     let made = calls(&world);
     assert!(
-        made.iter().any(|line| line == "gdev a pull-requests"),
+        made.iter().any(|line| line == "gdex a pull-requests"),
         "the sweep took a branch refresh for a current reading: {made:#?}\n{}",
         said(&swept)
     );
@@ -336,7 +336,7 @@ fn a_branch_answer_retires_what_left_its_head_until_a_whole_refresh() {
     refreshed(&world);
     control(
         &world,
-        json!({ "pulls": { "gdev": [
+        json!({ "pulls": { "gdex": [
             pull("6", Some("fix/bar"), "Cache key, edited"),
             pull("7", Some(FOO), "Moved onto fix/foo"),
         ] } }),
@@ -348,8 +348,8 @@ fn a_branch_answer_retires_what_left_its_head_until_a_whole_refresh() {
         titles(&world),
         [
             row("acme:app/9", "Acme change"),
-            row("gdev:G/6", "Cache key"),
-            row("gdev:G/7", "Moved onto fix/foo"),
+            row("gdex:G/6", "Cache key"),
+            row("gdex:G/7", "Moved onto fix/foo"),
         ]
     );
     let kept = heads(&world);
@@ -362,8 +362,8 @@ fn a_branch_answer_retires_what_left_its_head_until_a_whole_refresh() {
         titles(&world),
         [
             row("acme:app/9", "Acme change"),
-            row("gdev:G/6", "Cache key, edited"),
-            row("gdev:G/7", "Moved onto fix/foo"),
+            row("gdex:G/6", "Cache key, edited"),
+            row("gdex:G/7", "Moved onto fix/foo"),
         ]
     );
 }
@@ -383,12 +383,12 @@ fn a_failed_branch_refresh_keeps_its_last_good_and_marks_only_its_rows() {
     refreshed(&world);
     control(
         &world,
-        json!({ "pulls": { "gdev": [pull("5", Some(FOO), "Retry window, branch")] } }),
+        json!({ "pulls": { "gdex": [pull("5", Some(FOO), "Retry window, branch")] } }),
     );
     let answered = refresh(&world, &["--branch", FOO]);
     assert_eq!(answered.status.code(), Some(0), "{}", said(&answered));
 
-    control(&world, json!({ "fail": ["gdev"] }));
+    control(&world, json!({ "fail": ["gdex"] }));
     let failed = refresh(&world, &["--branch", FOO, "--json"]);
     assert_eq!(failed.status.code(), Some(3), "{}", said(&failed));
     assert!(
@@ -434,7 +434,7 @@ fn an_answer_off_its_head_fails_and_stores_nothing() {
     ] {
         control(
             &world,
-            json!({ "pulls": { "gdev": answered }, "ignore_head": ["gdev"] }),
+            json!({ "pulls": { "gdex": answered }, "ignore_head": ["gdex"] }),
         );
         let output = refresh(&world, &["--branch", FOO]);
         assert_eq!(output.status.code(), Some(3), "{}", said(&output));
@@ -468,20 +468,20 @@ fn a_whole_refresh_that_began_first_does_not_override_a_branch_refresh() {
     refreshed(&world);
     control(
         &world,
-        json!({ "pulls": { "gdev": [pull("5", Some(FOO), "Retry window, whole")] },
-                "slow": { "gdev": 6 } }),
+        json!({ "pulls": { "gdex": [pull("5", Some(FOO), "Retry window, whole")] },
+                "slow": { "gdex": 6 } }),
     );
     let mut whole = world
         .ephor_raw()
         .args(["refresh", PROJECT, "--quiet"])
         .spawn()
         .expect("the whole refresh starts");
-    // The whole run has read gdev's pull requests and is waiting to print them.
+    // The whole run has read gdex's pull requests and is waiting to print them.
     sleep(Duration::from_secs(2));
     control(
         &world,
-        json!({ "pulls": { "gdev": [pull("5", Some(FOO), "Retry window, branch")] },
-                "slow": { "gdev": 6 } }),
+        json!({ "pulls": { "gdex": [pull("5", Some(FOO), "Retry window, branch")] },
+                "slow": { "gdex": 6 } }),
     );
     let branch = refresh(&world, &["--branch", FOO]);
     assert_eq!(branch.status.code(), Some(0), "{}", said(&branch));
@@ -491,9 +491,9 @@ fn a_whole_refresh_that_began_first_does_not_override_a_branch_refresh() {
     assert_eq!(
         titles(&world)
             .into_iter()
-            .filter(|(id, _)| id == "gdev:G/5")
+            .filter(|(id, _)| id == "gdex:G/5")
             .collect::<Vec<_>>(),
-        [row("gdev:G/5", "Retry window, branch")],
+        [row("gdex:G/5", "Retry window, branch")],
         "a whole run that began first overrode the branch answer"
     );
     assert_eq!(heads(&world).len(), 1, "{:#}", world.feed());
@@ -570,7 +570,7 @@ fn every_branch_refusal_is_decided_before_any_data_call() {
     // No forge the project binds itself declares it.
     control(
         &world,
-        json!({ "capabilities": { "gdev": {"pull_requests": true} } }),
+        json!({ "capabilities": { "gdex": {"pull_requests": true} } }),
     );
     refuses(
         &world,
@@ -591,12 +591,12 @@ fn every_branch_refusal_is_decided_before_any_data_call() {
     install_forges(&site);
     control(&site, json!({}));
     site.configure(json!({
-        "sources": [{ "provider": "gdev", "block": "a", "repos": ["G"] }],
+        "sources": [{ "provider": "gdex", "block": "a", "repos": ["G"] }],
         "projects": { PROJECT: { "providers": [] } }
     }));
     refuses(
         &site,
-        &[&["refresh", PROJECT][..], &branch, &["--source", "gdev"]].concat(),
-        "gdev",
+        &[&["refresh", PROJECT][..], &branch, &["--source", "gdex"]].concat(),
+        "gdex",
     );
 }

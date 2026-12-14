@@ -29,7 +29,7 @@ fn two_orgs(tmp: &Path) {
     for (id, org) in [
         ("ephor", "foundation"),
         ("rhei", "foundation"),
-        ("graal", "graal"),
+        ("grain", "grain"),
     ] {
         let root = tmp.join(id);
         fs::create_dir_all(&root).unwrap();
@@ -60,7 +60,7 @@ fn two_orgs(tmp: &Path) {
             "hook_sets": [],
             "organizations": [
                 { "id": "foundation", "name": "Foundation" },
-                { "id": "graal", "name": "GraalVM" }
+                { "id": "grain", "name": "Grain" }
             ],
             "projects": projects
         }),
@@ -109,13 +109,13 @@ fn the_status_table_is_the_organizations_and_not_the_sites() {
         .success()
         .stdout(predicate::str::contains("ephor"))
         .stdout(predicate::str::contains("rhei"))
-        .stdout(predicate::str::contains("graal").not());
+        .stdout(predicate::str::contains("grain").not());
 
     ephor(tmp.path())
-        .args(["status", "--cached", "--org", "graal"])
+        .args(["status", "--cached", "--org", "grain"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("graal"))
+        .stdout(predicate::str::contains("grain"))
         .stdout(predicate::str::contains("rhei").not());
 
     // And with nothing given, the whole site as before.
@@ -124,7 +124,7 @@ fn the_status_table_is_the_organizations_and_not_the_sites() {
         .assert()
         .success()
         .stdout(predicate::str::contains("ephor"))
-        .stdout(predicate::str::contains("graal"));
+        .stdout(predicate::str::contains("grain"));
 }
 
 /// A tag and a workspace id select the same way, and a `--workspace` naming a
@@ -136,10 +136,10 @@ fn a_tag_and_a_branch_workspace_select_the_same_way() {
     refreshed(tmp.path());
 
     ephor(tmp.path())
-        .args(["feed", "--tag", "graal"])
+        .args(["feed", "--tag", "grain"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("graal is well"))
+        .stdout(predicate::str::contains("grain is well"))
         .stdout(predicate::str::contains("ephor is well").not());
 
     ephor(tmp.path())
@@ -147,7 +147,7 @@ fn a_tag_and_a_branch_workspace_select_the_same_way() {
         .assert()
         .success()
         .stdout(predicate::str::contains("rhei is well"))
-        .stdout(predicate::str::contains("graal is well").not());
+        .stdout(predicate::str::contains("grain is well").not());
 }
 
 /// §AR-008-pipeline.1: a dispatch reads the cached feeds of the projects in
@@ -159,7 +159,7 @@ fn a_dispatch_proposes_only_the_scoped_organizations_work() {
     refreshed(tmp.path());
 
     let out = ephor(tmp.path())
-        .args(["work", "dispatch", "--org", "graal", "--dry-run", "--json"])
+        .args(["work", "dispatch", "--org", "grain", "--dry-run", "--json"])
         .assert()
         .success()
         .get_output()
@@ -174,13 +174,13 @@ fn a_dispatch_proposes_only_the_scoped_organizations_work() {
         .collect();
     assert!(!proposed.is_empty(), "{reading:#}");
     assert!(
-        proposed.iter().all(|item| item.contains("graal")),
-        "a foundation item was proposed under --org graal: {proposed:?}"
+        proposed.iter().all(|item| item.contains("grain")),
+        "a foundation item was proposed under --org grain: {proposed:?}"
     );
 
     // `work list` reads the ledger through the same restriction.
     ephor(tmp.path())
-        .args(["work", "dispatch", "--org", "graal"])
+        .args(["work", "dispatch", "--org", "grain"])
         .assert()
         .success();
     let listed = ephor(tmp.path())
@@ -193,7 +193,7 @@ fn a_dispatch_proposes_only_the_scoped_organizations_work() {
     assert_eq!(
         json_of(&listed).as_array().map(Vec::len),
         Some(0),
-        "graal's ticket was listed under --org foundation"
+        "grain's ticket was listed under --org foundation"
     );
 }
 
@@ -207,7 +207,7 @@ fn a_scoped_fetch_fetches_the_scoped_projects() {
     let tmp = tempdir();
     two_orgs(tmp.path());
     let out = ephor(tmp.path())
-        .args(["refresh", "--org", "graal", "--json"])
+        .args(["refresh", "--org", "grain", "--json"])
         .assert()
         .success()
         .get_output()
@@ -220,7 +220,7 @@ fn a_scoped_fetch_fetches_the_scoped_projects() {
         .iter()
         .map(|row| row["project"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(fetched, vec!["graal"], "{tally:#}");
+    assert_eq!(fetched, vec!["grain"], "{tally:#}");
     assert!(!tmp.path().join("state/ephor/feed/ephor.json").exists());
 }
 
@@ -246,7 +246,7 @@ fn a_scoped_fetch_still_runs_the_sources_shared_across_the_site() {
     .unwrap();
 
     let out = ephor(tmp.path())
-        .args(["refresh", "--org", "graal", "--json"])
+        .args(["refresh", "--org", "grain", "--json"])
         .assert()
         .success()
         .get_output()
@@ -261,14 +261,14 @@ fn a_scoped_fetch_still_runs_the_sources_shared_across_the_site() {
         .collect();
     assert_eq!(
         fetched,
-        vec!["graal", "sources"],
+        vec!["grain", "sources"],
         "the shared leg is not narrowed by a selector: {tally:#}"
     );
 
     // Every home keeps a slot for the shared source, the two outside the
     // scope included: the engine decides where a finding belongs, so a slot
     // it may fill has to be rewritten even where nothing landed this time.
-    for home in ["ephor", "rhei", "graal", "unattributed"] {
+    for home in ["ephor", "rhei", "grain", "unattributed"] {
         let path = tmp.path().join(format!("state/ephor/feed/{home}.json"));
         let feed: Value = serde_json::from_str(
             &fs::read_to_string(&path)
@@ -316,7 +316,7 @@ fn the_branch_rows_are_the_scoped_projects_rows() {
         .map(|row| row["project"].as_str().unwrap_or_default())
         .collect();
     assert!(!owners.is_empty(), "{rows:#}");
-    assert!(!owners.contains(&"graal"), "{owners:?}");
+    assert!(!owners.contains(&"grain"), "{owners:?}");
 }
 
 /// A verb that names one target refuses each selector by name, exits 2 like
@@ -434,28 +434,28 @@ fn an_empty_selection_is_refused_rather_than_printed() {
     refreshed(tmp.path());
 
     ephor(tmp.path())
-        .args(["status", "--cached", "--org", "graall"])
+        .args(["status", "--cached", "--org", "grainn"])
         .assert()
         .code(2)
         .stderr(predicate::str::contains(
-            "--org graall matches no project in",
+            "--org grainn matches no project in",
         ));
 
     // The registry knows the organization; the site watches none of it.
     let mut config: Value =
         serde_json::from_str(&fs::read_to_string(tmp.path().join("status.json")).unwrap()).unwrap();
-    config["projects"].as_object_mut().unwrap().remove("graal");
+    config["projects"].as_object_mut().unwrap().remove("grain");
     fs::write(
         tmp.path().join("status.json"),
         serde_json::to_string_pretty(&config).unwrap(),
     )
     .unwrap();
     ephor(tmp.path())
-        .args(["status", "--cached", "--org", "graal"])
+        .args(["status", "--cached", "--org", "grain"])
         .assert()
         .code(2)
         .stderr(predicate::str::contains(
-            "--org graal matches no watched project (watched: ephor, rhei)",
+            "--org grain matches no watched project (watched: ephor, rhei)",
         ));
 }
 
@@ -466,11 +466,11 @@ fn a_named_project_outside_the_scope_is_refused() {
     let tmp = tempdir();
     refreshed(tmp.path());
     ephor(tmp.path())
-        .args(["status", "--cached", "graal", "--org", "foundation"])
+        .args(["status", "--cached", "grain", "--org", "foundation"])
         .assert()
         .code(2)
         .stderr(predicate::str::contains(
-            "Project 'graal' is outside --org foundation.",
+            "Project 'grain' is outside --org foundation.",
         ));
 }
 
@@ -499,11 +499,11 @@ fn mark_read_sweeps_the_scope_and_leaves_the_rest_unread() {
         .args(["feed", "--unread"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("graal is well"))
+        .stdout(predicate::str::contains("grain is well"))
         .stdout(predicate::str::contains("ephor is well").not());
 
     // The narrowed sweep read some of the feeds, so it prunes none of what it
-    // did not read: `graal`'s item is still remembered as unread above, and
+    // did not read: `grain`'s item is still remembered as unread above, and
     // marking the rest finishes the site.
     ephor(tmp.path())
         .args(["mark-read", "--all"])
@@ -605,7 +605,7 @@ fn one_project_or_one_matter_is_unchanged() {
 
     // One project by selector: it acts, with nothing said about a gate.
     let one = ephor(tmp.path())
-        .args(["work", "dispatch", "--org", "graal", "--json"])
+        .args(["work", "dispatch", "--org", "grain", "--json"])
         .assert()
         .success()
         .get_output()

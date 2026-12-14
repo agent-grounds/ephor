@@ -705,7 +705,7 @@ mod tests {
     fn each_question_asks_for_itself_and_carries_the_same_bounds() {
         let provider = GithubIssues::from_config(&json!({
             "provider": "github-issues",
-            "repos": ["oracle/graalvm-reachability-metadata"],
+            "repos": ["example/reachability-metadata"],
             "updated_within_days": 0,
             "limit": 40,
             "labels": ["high priority"]
@@ -733,7 +733,7 @@ mod tests {
         // The bounds every question carries are the same ones.
         for query in [&authored, &involves, &labelled] {
             assert!(query.contains("is:issue"));
-            assert!(query.contains("repo:oracle/graalvm-reachability-metadata"));
+            assert!(query.contains("repo:example/reachability-metadata"));
             assert!(query.contains("sort:updated-desc"));
             // `updated_within_days: 0` removes the bound for all of them.
             assert!(!query.contains("updated:>="));

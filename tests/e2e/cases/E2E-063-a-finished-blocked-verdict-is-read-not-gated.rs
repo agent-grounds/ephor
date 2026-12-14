@@ -36,8 +36,8 @@ use serde_json::{json, Value};
 
 use support::*;
 
-const ITEM: &str = "gdev:graal";
-const PLAN_ID: &str = "gdev-graal-24550-e13a1739";
+const ITEM: &str = "gdex:grain";
+const PLAN_ID: &str = "gdex-grain-24550-e13a1739";
 const REASON: &str =
     "Collection could not run because the VPN was down; a person must restore the VPN and re-run collect.";
 const BLOCKED: &str = "blocked — a person has to decide or do something first";
@@ -107,9 +107,9 @@ fn site(tickets: &[Ticket]) -> World {
             .join("state/ephor/feed")
             .join(format!("{PROJECT}.json")),
         &json!({"model": 3, "project": PROJECT, "fetched_at": at,
-            "providers": {"gdev": {"fetched_at": at, "ok": true, "matters": [{
+            "providers": {"gdex": {"fetched_at": at, "ok": true, "matters": [{
                 "key": ITEM, "kind": "pr", "placement": {"on": {"project": PROJECT}},
-                "source": "gdev", "title": "Gate cannot be collected", "needs_response": false,
+                "source": "gdex", "title": "Gate cannot be collected", "needs_response": false,
                 "updated_at": at, "state": "open"}]}}}),
     );
     write_json(

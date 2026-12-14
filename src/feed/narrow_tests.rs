@@ -7,10 +7,10 @@ use super::*;
 
 fn config() -> StatusConfig {
     serde_json::from_value(json!({
-        "sources": [{ "provider": "gmail" }, { "provider": "gdev", "block": "site" }],
+        "sources": [{ "provider": "gmail" }, { "provider": "gdex", "block": "site" }],
         "projects": {
-            "graal": { "providers": [
-                { "provider": "gdev", "block": "a" },
+            "grain": { "providers": [
+                { "provider": "gdex", "block": "a" },
                 { "provider": "github-prs", "repos": ["acme/app"] }
             ] },
             "mail": { "providers": [{ "provider": "gmail" }] },
@@ -44,24 +44,24 @@ fn bindings(narrowing: &Narrowing) -> Vec<(&str, Binding)> {
 /// not refused (§FS-011-command-line.9.2, §FS-001-forge-interface.9).
 #[test]
 fn each_project_asks_its_own_binding_then_the_sites_or_is_skipped() {
-    let gdev = resolved(&["graal", "bare"], "gdev", None).unwrap();
+    let gdex = resolved(&["grain", "bare"], "gdex", None).unwrap();
     assert_eq!(
-        bindings(&gdev),
-        [("graal", Binding::Own), ("bare", Binding::Site)]
+        bindings(&gdex),
+        [("grain", Binding::Own), ("bare", Binding::Site)]
     );
-    assert!(gdev.asks_the_site());
-    assert!(matches!(gdev.ask("graal"), Some(Ask::Source("gdev"))));
+    assert!(gdex.asks_the_site());
+    assert!(matches!(gdex.ask("grain"), Some(Ask::Source("gdex"))));
     assert!(
-        gdev.ask("bare").is_none(),
+        gdex.ask("bare").is_none(),
         "the site's binding is asked once, apart"
     );
-    assert!(gdev.skipped().is_empty());
+    assert!(gdex.skipped().is_empty());
 
-    let prs = resolved(&["graal", "mail", "bare"], "github-prs", None).unwrap();
+    let prs = resolved(&["grain", "mail", "bare"], "github-prs", None).unwrap();
     assert_eq!(
         bindings(&prs),
         [
-            ("graal", Binding::Own),
+            ("grain", Binding::Own),
             ("mail", Binding::Unbound),
             ("bare", Binding::Unbound)
         ]
@@ -88,10 +88,10 @@ fn what_nothing_finer_or_nothing_at_all_answers_is_refused() {
             .to_string()
     };
     // 3: a native provider and a task store answer whole.
-    assert!(refused(&["graal"], "github-prs", Some("issues")).contains("a native provider"));
-    assert!(refused(&["graal"], "rhei", Some("issues")).contains("a task store"));
+    assert!(refused(&["grain"], "github-prs", Some("issues")).contains("a native provider"));
+    assert!(refused(&["grain"], "rhei", Some("issues")).contains("a task store"));
     // 4: one project in scope reaches the source through the site.
-    let site = refused(&["graal", "bare"], "gdev", Some("issues"));
+    let site = refused(&["grain", "bare"], "gdex", Some("issues"));
     assert!(site.contains("'bare'") && site.contains("site"), "{site}");
     // 6: nothing in scope binds the name, and a task store says why.
     assert!(refused(&["bare"], "nosuch", None).contains("'nosuch'"));
@@ -102,7 +102,7 @@ fn what_nothing_finer_or_nothing_at_all_answers_is_refused() {
 /// which nothing binds and `--source` cannot name (§FS-021-monitors.17.4).
 #[test]
 fn the_monitor_slot_is_not_a_source_to_name() {
-    let refused = resolved(&["graal"], "monitor", None)
+    let refused = resolved(&["grain"], "monitor", None)
         .unwrap_err()
         .to_string();
     assert!(refused.contains("ephor's own reading"), "{refused}");
@@ -135,8 +135,8 @@ fn branched(over: &[&str], all: bool, source: Option<&str>) -> String {
 #[test]
 fn what_one_branchs_pull_requests_cannot_be_asked_of_is_refused() {
     // 1: anything but one project, named.
-    assert!(branched(&["graal", "mail"], false, None).contains("2 projects"));
-    assert!(branched(&["graal"], true, None).contains("Name one project"));
+    assert!(branched(&["grain", "mail"], false, None).contains("2 projects"));
+    assert!(branched(&["grain"], true, None).contains("Name one project"));
     // 2: `--only` and `--monitors-now` beside it.
     let only = branch_flags(Some("fix/foo"), Some("pull-requests"), false)
         .unwrap_err()
@@ -149,12 +149,12 @@ fn what_one_branchs_pull_requests_cannot_be_asked_of_is_refused() {
     assert!(branch_flags(None, Some("issues"), true).is_ok());
     assert!(branch_flags(Some("fix/foo"), None, false).is_ok());
     // 3: the site's binding.
-    let site = branched(&["bare"], false, Some("gdev"));
-    assert!(site.contains("'gdev'") && site.contains("site"), "{site}");
+    let site = branched(&["bare"], false, Some("gdex"));
+    assert!(site.contains("'gdex'") && site.contains("site"), "{site}");
     // 4: a native provider, a task store, ephor's own reading.
-    assert!(branched(&["graal"], false, Some("github-prs")).contains("native provider"));
-    assert!(branched(&["graal"], false, Some("rhei")).contains("task store"));
-    assert!(branched(&["graal"], false, Some("monitor")).contains("ephor's own reading"));
+    assert!(branched(&["grain"], false, Some("github-prs")).contains("native provider"));
+    assert!(branched(&["grain"], false, Some("rhei")).contains("task store"));
+    assert!(branched(&["grain"], false, Some("monitor")).contains("ephor's own reading"));
     // 6: nothing the project binds is a forge reached out of process.
     let none = branched(&["native"], false, None);
     assert!(none.contains("pull_requests_by_head"), "{none}");
