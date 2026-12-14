@@ -506,7 +506,7 @@ impl Scope {
     }
 
     /// What was typed, so a refusal quotes the caller rather than paraphrasing
-    /// them: `--org graal`, `--workspace ephor --tag rust`.
+    /// them: `--org grain`, `--workspace ephor --tag rust`.
     fn said(&self) -> String {
         let mut said = Vec::new();
         for workspace in &self.workspaces {
@@ -953,11 +953,11 @@ mod tests {
     fn two_orgs() -> Value {
         json!({
             "project_types": [],
-            "organizations": [{ "id": "foundation" }, { "id": "graal" }],
+            "organizations": [{ "id": "foundation" }, { "id": "grain" }],
             "projects": [
                 { "id": "ephor", "organization": "foundation", "tags": ["rust"] },
                 { "id": "rhei", "organization": "foundation", "tags": ["rust"] },
-                { "id": "graal", "organization": "graal", "tags": ["java"] }
+                { "id": "grain", "organization": "grain", "tags": ["java"] }
             ]
         })
     }
@@ -972,7 +972,7 @@ mod tests {
         // `checkout` rather than `rebase`: `rebase` is now the one verb in the
         // honouring enumeration on a condition (§FS-011-command-line.9), so
         // the example of the class had to move to a verb still in it.
-        let err = scope(&["--org", "graal", "checkout"])
+        let err = scope(&["--org", "grain", "checkout"])
             .held_to("checkout", Honours::Nothing)
             .unwrap_err();
         assert!(
@@ -1003,7 +1003,7 @@ mod tests {
                 (named.as_str(), honours),
                 (verb, Honours::NothingOverTheSite)
             );
-            let refused = scope(&["--org", "graal", verb])
+            let refused = scope(&["--org", "grain", verb])
                 .held_to(&named, honours)
                 .unwrap_err()
                 .to_string();
@@ -1051,12 +1051,12 @@ mod tests {
             .against(&registry)
             .unwrap();
         assert!(foundation.holds("ephor") && foundation.holds("rhei"));
-        assert!(!foundation.holds("graal"));
+        assert!(!foundation.holds("grain"));
 
         let tagged = scope(&["--tag", "java", "status"])
             .against(&registry)
             .unwrap();
-        assert!(tagged.holds("graal") && !tagged.holds("ephor"));
+        assert!(tagged.holds("grain") && !tagged.holds("ephor"));
 
         let one = scope(&["--workspace", "rhei", "status"])
             .against(&registry)
@@ -1069,16 +1069,16 @@ mod tests {
     #[test]
     fn an_empty_selection_is_refused_at_the_end_that_is_empty() {
         let registry = two_orgs();
-        let nowhere = scope(&["--org", "graall", "status"])
+        let nowhere = scope(&["--org", "grainn", "status"])
             .against(&registry)
             .unwrap_err()
             .to_string();
         assert!(
-            nowhere.contains("--org graall matches no project"),
+            nowhere.contains("--org grainn matches no project"),
             "{nowhere}"
         );
 
-        let unwatched = scope(&["--org", "graal", "status"])
+        let unwatched = scope(&["--org", "grain", "status"])
             .against(&registry)
             .unwrap()
             .over(["ephor".to_string(), "rhei".to_string()].iter())
@@ -1097,9 +1097,9 @@ mod tests {
         let foundation = scope(&["--org", "foundation", "status"])
             .against(&two_orgs())
             .unwrap();
-        let refused = foundation.admit("graal").unwrap_err().to_string();
+        let refused = foundation.admit("grain").unwrap_err().to_string();
         assert!(
-            refused.contains("Project 'graal' is outside --org foundation."),
+            refused.contains("Project 'grain' is outside --org foundation."),
             "{refused}"
         );
         assert!(foundation.admit("ephor").is_ok());

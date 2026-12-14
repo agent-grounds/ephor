@@ -30,7 +30,7 @@ fn slot(histories: Vec<History>) -> ProviderSlot {
 
 fn feed(fetched: Option<i64>, slots: Vec<(&str, ProviderSlot)>) -> ProjectFeed {
     ProjectFeed {
-        project: "graal".to_string(),
+        project: "grain".to_string(),
         fetched_at: fetched.map(at),
         model: crate::feed::cache::MODEL,
         revision: 1,
@@ -41,8 +41,8 @@ fn feed(fetched: Option<i64>, slots: Vec<(&str, ProviderSlot)>) -> ProjectFeed {
     }
 }
 
-/// gdev's pull requests asked at minute 0, its issues at minute 10.
-fn gdev() -> ProviderSlot {
+/// gdex's pull requests asked at minute 0, its issues at minute 10.
+fn gdex() -> ProviderSlot {
     slot(vec![
         history(Some("pull-requests"), Some(0), Some(0)),
         history(Some("issues"), Some(10), Some(10)),
@@ -53,8 +53,8 @@ fn gdev() -> ProviderSlot {
 /// that asked only issues leaves the project as old as its pull requests.
 #[test]
 fn a_project_is_as_old_as_its_oldest_history() {
-    let cache = feed(Some(10), vec![("gdev", gdev())]);
-    assert_eq!(age(Some(&cache), &["gdev"]), Some(at(0)));
+    let cache = feed(Some(10), vec![("gdex", gdex())]);
+    assert_eq!(age(Some(&cache), &["gdex"]), Some(at(0)));
 }
 
 /// A branch history is not a declared history, so a refresh of one
@@ -62,14 +62,14 @@ fn a_project_is_as_old_as_its_oldest_history() {
 /// (§FS-011-command-line.9.2.1, §FS-011-command-line.12).
 #[test]
 fn a_branch_history_does_not_change_the_projects_age() {
-    let mut gdev = gdev();
-    gdev.heads = vec![crate::feed::history::HeadHistory {
+    let mut gdex = gdex();
+    gdex.heads = vec![crate::feed::history::HeadHistory {
         head: "fix/foo".to_string(),
         history: history(Some("pull-requests"), Some(30), Some(30)),
         ..Default::default()
     }];
-    let cache = feed(Some(10), vec![("gdev", gdev)]);
-    assert_eq!(age(Some(&cache), &["gdev"]), Some(at(0)));
+    let cache = feed(Some(10), vec![("gdex", gdex)]);
+    assert_eq!(age(Some(&cache), &["gdex"]), Some(at(0)));
 }
 
 /// A source that keeps failing is still stamped asked by every refresh, so it
@@ -91,26 +91,26 @@ fn a_failing_source_ages_by_when_it_was_asked() {
 /// the project: only what each bound source declared counts.
 #[test]
 fn an_undeclared_capability_does_not_count() {
-    // gdev declared pull requests and issues and nothing else.
-    let cache = feed(Some(10), vec![("gdev", gdev())]);
-    let own = own(Some(&cache), &["gdev"]);
+    // gdex declared pull requests and issues and nothing else.
+    let cache = feed(Some(10), vec![("gdex", gdex())]);
+    let own = own(Some(&cache), &["gdex"]);
     let capabilities: Vec<_> = own
         .iter()
         .map(|own| own.history.and_then(|h| h.capability.as_deref()))
         .collect();
     assert_eq!(capabilities, [Some("pull-requests"), Some("issues")]);
-    assert!(!never_asked(Some(&cache), &["gdev"]));
+    assert!(!never_asked(Some(&cache), &["gdex"]));
 }
 
 /// A history never asked makes the project read never fetched, however fresh
 /// the rest of it is.
 #[test]
 fn a_history_never_asked_reads_never_fetched() {
-    let mut gdev = gdev();
-    gdev.histories.push(history(Some("notices"), None, None));
-    let cache = feed(Some(10), vec![("gdev", gdev)]);
-    assert_eq!(age(Some(&cache), &["gdev"]), None);
-    assert!(never_asked(Some(&cache), &["gdev"]));
+    let mut gdex = gdex();
+    gdex.histories.push(history(Some("notices"), None, None));
+    let cache = feed(Some(10), vec![("gdex", gdex)]);
+    assert_eq!(age(Some(&cache), &["gdex"]), None);
+    assert!(never_asked(Some(&cache), &["gdex"]));
 }
 
 /// "Never asked" is judged from the bindings: a bound source the cache holds
@@ -118,18 +118,18 @@ fn a_history_never_asked_reads_never_fetched() {
 /// change and refreshed for one source looks like.
 #[test]
 fn a_bound_source_with_no_history_reads_never_asked() {
-    let cache = feed(Some(10), vec![("gdev", gdev())]);
-    assert_eq!(age(Some(&cache), &["gdev", "acme"]), None);
-    assert!(never_asked(Some(&cache), &["gdev", "acme"]));
-    let unasked: Vec<&str> = own(Some(&cache), &["gdev", "acme"])
+    let cache = feed(Some(10), vec![("gdex", gdex())]);
+    assert_eq!(age(Some(&cache), &["gdex", "acme"]), None);
+    assert!(never_asked(Some(&cache), &["gdex", "acme"]));
+    let unasked: Vec<&str> = own(Some(&cache), &["gdex", "acme"])
         .iter()
         .filter(|own| own.history.is_none())
         .map(|own| own.source)
         .collect();
     assert_eq!(unasked, ["acme"]);
     // No cache at all is every bound source never asked.
-    assert_eq!(age(None, &["gdev"]), None);
-    assert!(never_asked(None, &["gdev"]));
+    assert_eq!(age(None, &["gdex"]), None);
+    assert!(never_asked(None, &["gdex"]));
 }
 
 /// A site source's history is not the project's: `status` refetches only the
@@ -141,18 +141,18 @@ fn site_histories_do_not_count_and_task_stores_do() {
     let store = slot(vec![history(None, Some(5), Some(5))]);
     let cache = feed(
         Some(10),
-        vec![("gdev", gdev()), ("gmail", site), ("rhei", store)],
+        vec![("gdex", gdex()), ("gmail", site), ("rhei", store)],
     );
-    assert_eq!(age(Some(&cache), &["gdev"]), Some(at(0)));
-    let sources: Vec<&str> = own(Some(&cache), &["gdev"])
+    assert_eq!(age(Some(&cache), &["gdex"]), Some(at(0)));
+    let sources: Vec<&str> = own(Some(&cache), &["gdex"])
         .iter()
         .map(|own| own.source)
         .collect();
-    assert_eq!(sources, ["gdev", "gdev", "rhei"]);
+    assert_eq!(sources, ["gdex", "gdex", "rhei"]);
 
     let older = slot(vec![history(None, Some(-5), Some(-5))]);
-    let cache = feed(Some(10), vec![("gdev", gdev()), ("rhei", older)]);
-    assert_eq!(age(Some(&cache), &["gdev"]), Some(at(-5)));
+    let cache = feed(Some(10), vec![("gdex", gdex()), ("rhei", older)]);
+    assert_eq!(age(Some(&cache), &["gdex"]), Some(at(-5)));
 }
 
 /// A project whose refresh asks nothing of its own — no source, no task
@@ -180,13 +180,13 @@ fn younger_than_reads_the_age() {
     let cache = ProjectFeed {
         fetched_at: Some(now),
         providers: BTreeMap::from([
-            ("gdev".to_string(), slot(vec![recent(1)])),
+            ("gdex".to_string(), slot(vec![recent(1)])),
             ("acme".to_string(), slot(vec![recent(30)])),
         ]),
         ..ProjectFeed::default()
     };
-    assert!(younger_than(Some(&cache), &["gdev"], 600));
-    assert!(!younger_than(Some(&cache), &["gdev", "acme"], 600));
+    assert!(younger_than(Some(&cache), &["gdex"], 600));
+    assert!(!younger_than(Some(&cache), &["gdex", "acme"], 600));
     assert!(!younger_than(None, &[], 600));
 }
 
@@ -195,11 +195,11 @@ fn younger_than_reads_the_age() {
 fn bound_names_each_source_once() {
     let config: ProjectFeedConfig = serde_json::from_value(serde_json::json!({
         "providers": [
-            { "provider": "gdev", "block": "a" },
-            { "provider": "gdev", "block": "b" },
+            { "provider": "gdex", "block": "a" },
+            { "provider": "gdex", "block": "b" },
             { "provider": "acme" }
         ]
     }))
     .unwrap();
-    assert_eq!(bound(&config), ["gdev", "acme"]);
+    assert_eq!(bound(&config), ["gdex", "acme"]);
 }

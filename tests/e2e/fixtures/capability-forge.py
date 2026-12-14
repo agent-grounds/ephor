@@ -25,7 +25,7 @@ a forge that does not know the field would; and `"slow": {<source>: <seconds>}`,
 which makes a `pull-requests` call without `head` read its answer, then wait
 that long before printing it, so a branch refresh can run inside it.
 
-`gdev` declares pull requests (with threads and an inline gate), branch gates,
+`gdex` declares pull requests (with threads and an inline gate), branch gates,
 issues and notices. Both of its blocks report the same pull request at the same
 instant with different titles, so the order in which a slot's reports are read
 is visible in the merged row (§AR-008-pipeline.2). Its `issues` answers every
@@ -66,7 +66,7 @@ def control():
 
 
 CAPABILITIES = {
-    "gdev": {"pull_requests": True, "conversation": True, "gate": True,
+    "gdex": {"pull_requests": True, "conversation": True, "gate": True,
              "branch_gate": True, "issues": True, "notices": True},
     "acme": {"pull_requests": True, "conversation": True, "gate": True},
 }
@@ -94,7 +94,7 @@ def default_pull_requests():
     return [{
         "id": "G/7", "repo": "G", "number": "7",
         "title": f"Retry window (block {BLOCK})",
-        "url": "https://gdev.example/pr/7",
+        "url": "https://gdex.example/pr/7",
         "branch": "you/GR-45001-retry", "updated_at": STAMP,
         "role": "author", "state": "open", "cited": False,
         "threads": [{"messages": [
@@ -106,7 +106,7 @@ def default_pull_requests():
 def issues():
     return [{
         "key": ticket, "title": f"Ticket {ticket}", "status": "open",
-        "url": f"https://gdev.example/browse/{ticket}", "updated_at": STAMP,
+        "url": f"https://gdex.example/browse/{ticket}", "updated_at": STAMP,
     } for ticket in TICKETS]
 
 

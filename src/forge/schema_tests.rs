@@ -379,7 +379,7 @@ fn the_pull_requests_by_head_question_is_published() {
     assert!(declared.pull_requests_by_head);
     let plain = wire(&crate::forge::Request {
         config: json!({}),
-        project: "graal".into(),
+        project: "grain".into(),
         tickets: Vec::new(),
         user: None,
         timeout_seconds: 10,

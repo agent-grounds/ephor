@@ -472,7 +472,7 @@ ephor doctor [--project P] [--skip-self|--self-only] [--json]
   a moment ago is then one `issues` call away from the feed:
 
   ```bash
-  ephor refresh rhei --source gdev --only issues
+  ephor refresh rhei --source gdex --only issues
   ```
 
   What the run did not ask keeps its reports and its times. A selected project
@@ -498,8 +498,8 @@ ephor doctor [--project P] [--skip-self|--self-only] [--json]
   `note:` and not asked. `--source NAME` picks the one forge asked instead.
 
   ```bash
-  ephor refresh graal --branch fix/foo
-  # graal: asked gdev for fix/foo's pull requests, their threads and gate: 1 pull request
+  ephor refresh grain --branch fix/foo
+  # grain: asked gdex for fix/foo's pull requests, their threads and gate: 1 pull request
   ```
 
   The answer is kept as that branch's own history beside the source's
@@ -1949,7 +1949,7 @@ every other key still answers while it is in flight — read, act, mark done,
 or quit, and a run you walk out on is abandoned rather than waited for. Each
 project takes its place in the feed as its own sources answer, rather than
 the whole run landing at the pace of the slowest forge, and the header carries
-`Refreshing graal (3/7)…` for as long as it is running: a screen that stays
+`Refreshing grain (3/7)…` for as long as it is running: a screen that stays
 live is also a screen that looks finished, and a half-filled feed read as the
 whole answer is the same lie as an empty section that only means "not asked
 yet". The projects are still asked one at a time, so the refresh costs your
@@ -1959,15 +1959,15 @@ forges exactly what it did before. Pressing `r` again during a run says
 `R` asks less. It opens a picker over the sources the projects in view are
 answered from — their own bindings first, then the site's — and, once you
 choose one, offers its whole answer and, for a forge reached out of process,
-each capability it declared: `gdev  issues only`. What it starts is the
-request `ephor refresh --source gdev --only issues` makes (§4.1), run beneath
+each capability it declared: `gdex  issues only`. What it starts is the
+request `ephor refresh --source gdex --only issues` makes (§4.1), run beneath
 the screen exactly as `r` is; a choice the command line refuses is refused
 here with the same reason, before anything is asked, and the line the run
 leaves names the flags it ran with
 ([§FS-011-command-line.9.2](functional-spec/FS-011-command-line.md#92-a-refresh-narrowed-to-one-source-or-one-capability)). On a row placed on a branch — the
 branch's own row, or a pull request's — each forge reached out of process
-that the project binds also offers `gdev  fix/foo's pull requests, their
-threads and gate`, which is `ephor refresh graal --source gdev --branch
+that the project binds also offers `gdex  fix/foo's pull requests, their
+threads and gate`, which is `ephor refresh grain --source gdex --branch
 fix/foo` over that one project. The cache does not record whether a source
 declared `pull_requests_by_head`, so the entry is offered for each, and one
 that did not is refused when chosen, with the reason
@@ -3908,11 +3908,11 @@ plan order
 Where no gate is live, the review still says so and lists them under it:
 
 ```text
-$ ephor work review --item gdev:graal
+$ ephor work review --item gdex:grain
 No work is waiting at a human gate for this matter.
-  file 1: gdev-graal-24550-e13a1739.fix-gate-1 · finished blocked · verdict — …/runtime/ephor/gdev-graal-24550-e13a1739.fix-gate-1.verdict.md
-  file 2: gdev-graal-24550-e13a1739.fix-gate-1 · finished blocked · result — …/runtime/results/gdev-graal-24550-e13a1739.fix-gate-1.md
-$ ephor work review --item gdev:graal --file 1
+  file 1: gdex-grain-24550-e13a1739.fix-gate-1 · finished blocked · verdict — …/runtime/ephor/gdex-grain-24550-e13a1739.fix-gate-1.verdict.md
+  file 2: gdex-grain-24550-e13a1739.fix-gate-1 · finished blocked · result — …/runtime/results/gdex-grain-24550-e13a1739.fix-gate-1.md
+$ ephor work review --item gdex:grain --file 1
 VERDICT: blocked — a person has to decide or do something first
 
 Collection could not run because the VPN was down; a person must restore the VPN and re-run collect.
@@ -4627,7 +4627,7 @@ extension's `pull-requests` and `notices`, because an extension declares
 cache has not answered, however fresh the rest of it is.
 
 **A narrowed refresh does not make pull requests safe to replay.** After
-`ephor refresh graal --source gdev --only issues` the project is still as old
+`ephor refresh grain --source gdex --only issues` the project is still as old
 as its pull-request history, so an unheld sweep still finds it past the TTL
 and refetches it whole before it reads; a held sweep freshens nothing and
 refuses on a pull-request history that is stale, failed or never answered
@@ -4914,7 +4914,7 @@ them. It is the answer to "what is ephor doing right now", in one place
 ```
  ephor — operations
   beneath the reading
-    ⟳ Refreshing graal (3/7)…
+    ⟳ Refreshing grain (3/7)…
 
   operations
   ▸ ▶ demo · ~/c/demo/you/ABC-42-retry/panta   running · quiet 12m · dashboard (o)
@@ -4954,7 +4954,7 @@ for a moment ago:
 ```
   operations
   ▸ ▶ demo · rebase onto master (1582 behind as of Nov 21)   job · e reads it
-        ⚙ replaying substratevm-enterprise-gcs onto origin/master
+        ⚙ replaying grain-enterprise-storage onto origin/master
 ```
 
 **Rows are execution roots, and liveness is the runtime's lock.** The runtime
@@ -6665,7 +6665,7 @@ ephor schema views                             # what every one of them may prin
 
 A refresh narrowed by `--source` says what it asked. Each project's entry in
 `ephor refresh --json` carries `answers`, one per history the run asked —
-`{"source": "gdev", "capability": "issues", "ok": true}` — with `capability`
+`{"source": "gdex", "capability": "issues", "ok": true}` — with `capability`
 null for a source whose answer is one history; a history not listed was not
 asked and kept its answer and its age. The document's `skipped` names the
 selected projects that bind no source of that name. A plain refresh prints

@@ -1588,7 +1588,7 @@ mod tests {
         );
     }
 
-    /// The graal-workspace shape: every repository of the project type
+    /// The grain-workspace shape: every repository of the project type
     /// declares its base as `{branch}`, one per branch workspace, and nothing
     /// expands it on the way into the forest. Read verbatim it sent every fold
     /// looking for a ref called `{branch}`, so no branch of such a project ever

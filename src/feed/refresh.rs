@@ -1721,7 +1721,7 @@ mod tests {
         let config: StatusConfig = serde_json::from_value(serde_json::json!({
             "projects": {
                 "ephor": { "providers": [] },
-                "graal": { "providers": [] },
+                "grain": { "providers": [] },
                 "rhei": { "providers": [] }
             }
         }))
@@ -1737,10 +1737,10 @@ mod tests {
         assert_eq!(asked(&["ephor", "rhei"]), ["ephor", "rhei"]);
         // Detail's single project, and the whole watch list where the screen
         // was opened over all of it.
-        assert_eq!(asked(&["graal"]), ["graal"]);
+        assert_eq!(asked(&["grain"]), ["grain"]);
         assert_eq!(
-            asked(&["ephor", "graal", "rhei"]),
-            ["ephor", "graal", "rhei"]
+            asked(&["ephor", "grain", "rhei"]),
+            ["ephor", "grain", "rhei"]
         );
     }
 
@@ -1765,7 +1765,7 @@ mod tests {
     /// so it is said in those words (§FS-001-forge-interface.6).
     #[test]
     fn unreachable_is_its_own_sentence() {
-        let lost = vec!["graal/gdev".to_string()];
+        let lost = vec!["grain/gdex".to_string()];
         assert!(summarize(&lost, 1, None).ends_with("(1 unreachable — check the network/VPN)"));
     }
 
@@ -1782,9 +1782,9 @@ mod tests {
 
     fn forge_item(id: &str) -> Item {
         Item {
-            id: format!("gdev:{id}"),
+            id: format!("gdex:{id}"),
             project: "demo".to_string(),
-            source: "gdev".to_string(),
+            source: "gdex".to_string(),
             kind: crate::feed::model::ItemKind::Pr,
             role: None,
             title: id.to_string(),
@@ -1837,12 +1837,12 @@ mod tests {
         assert_eq!(whole.declared(), [Some("pull-requests"), Some("issues")]);
         let full = commit_source(
             None,
-            "gdev",
+            "gdex",
             &whole,
-            whole.answer.failure("gdev").as_ref(),
+            whole.answer.failure("gdex").as_ref(),
             now,
         );
-        assert_eq!(keys(&full), ["gdev:G/7", "gdev:GR-1", "gdev:G/7"]);
+        assert_eq!(keys(&full), ["gdex:G/7", "gdex:GR-1", "gdex:G/7"]);
         assert_eq!(full.history(Some("pull-requests")).unwrap().blocks, [1, 1]);
         let issues = full.history(Some("issues")).unwrap();
         assert_eq!(issues.blocks, [1, 0], "the empty sibling is a part");
@@ -1858,10 +1858,10 @@ mod tests {
             Some(&full),
             &one,
             "issues",
-            one.answer.failure("gdev").as_ref(),
+            one.answer.failure("gdex").as_ref(),
             later,
         );
-        assert_eq!(keys(&narrowed), ["gdev:G/7", "gdev:G/7", "gdev:GR-2"]);
+        assert_eq!(keys(&narrowed), ["gdex:G/7", "gdex:G/7", "gdex:GR-2"]);
         let issues = narrowed.history(Some("issues")).unwrap();
         assert_eq!(issues.blocks, [0, 1]);
         assert_eq!(issues.answered_at, Some(later));
@@ -1874,12 +1874,12 @@ mod tests {
         // block's answer replaces nothing.
         let mut torn = SourceAnswer::default();
         torn.push(block(vec![("issues", Ok(vec![forge_item("GR-3")]))]));
-        torn.push(block(vec![("issues", Err("gdev: HTTP 503".to_string()))]));
+        torn.push(block(vec![("issues", Err("gdex: HTTP 503".to_string()))]));
         let failed = commit_capability(
             Some(&narrowed),
             &torn,
             "issues",
-            torn.answer.failure("gdev").as_ref(),
+            torn.answer.failure("gdex").as_ref(),
             later + chrono::TimeDelta::seconds(60),
         );
         assert_eq!(keys(&failed), keys(&narrowed));
@@ -1902,7 +1902,7 @@ mod tests {
         let mut first = SourceAnswer::default();
         first.push(issues());
         first.push(issues());
-        let first = commit_source(None, "gdev", &first, None, now);
+        let first = commit_source(None, "gdex", &first, None, now);
 
         let mut added = SourceAnswer::default();
         added.push(block(vec![(
@@ -1912,9 +1912,9 @@ mod tests {
         added.push(issues());
         let added = commit_source(
             Some(&first),
-            "gdev",
+            "gdex",
             &added,
-            added.answer.failure("gdev").as_ref(),
+            added.answer.failure("gdex").as_ref(),
             now,
         );
         assert!(added.history(Some("pull-requests")).unwrap().required());
@@ -1927,9 +1927,9 @@ mod tests {
         probe_failed.push(issues());
         for whole in [true, false] {
             let commit = |previous, answer: &SourceAnswer| {
-                let failure = answer.answer.failure("gdev");
+                let failure = answer.answer.failure("gdex");
                 if whole {
-                    commit_source(previous, "gdev", answer, failure.as_ref(), now)
+                    commit_source(previous, "gdex", answer, failure.as_ref(), now)
                 } else {
                     commit_capability(previous, answer, "issues", failure.as_ref(), now)
                 }
@@ -1957,9 +1957,9 @@ mod tests {
         // invent one from its sibling. Its whole question remains unanswered.
         let unknown = commit_source(
             None,
-            "gdev",
+            "gdex",
             &probe_failed,
-            probe_failed.answer.failure("gdev").as_ref(),
+            probe_failed.answer.failure("gdex").as_ref(),
             now,
         );
         assert_eq!(unknown.declarations[0], None);
@@ -1974,7 +1974,7 @@ mod tests {
             Some(&whole),
             &probe_failed,
             "issues",
-            probe_failed.answer.failure("gdev").as_ref(),
+            probe_failed.answer.failure("gdex").as_ref(),
             now,
         );
         assert!(
@@ -1982,13 +1982,13 @@ mod tests {
             "retained metadata stays intact"
         );
         let feed = ProjectFeed {
-            providers: BTreeMap::from([("gdev".to_string(), unknown)]),
+            providers: BTreeMap::from([("gdex".to_string(), unknown)]),
             ..Default::default()
         };
-        assert!(crate::feed::age::own(Some(&feed), &["gdev"])
+        assert!(crate::feed::age::own(Some(&feed), &["gdex"])
             .iter()
             .any(|own| !own.answered()));
-        assert!(crate::feed::age::never_asked(Some(&feed), &["gdev"]));
+        assert!(crate::feed::age::never_asked(Some(&feed), &["gdex"]));
     }
 
     /// Legacy aggregate histories retain requirements and reports without
@@ -2003,7 +2003,7 @@ mod tests {
             ("pull-requests", Ok(vec![forge_item("G/7")])),
             ("issues", Ok(vec![forge_item("ticket")])),
         ]));
-        let mut legacy = commit_source(None, "gdev", &original, None, now);
+        let mut legacy = commit_source(None, "gdex", &original, None, now);
         legacy.declarations.clear();
         legacy.histories[0].cursor = Some("keep-cursor".to_string());
         let issues = || Fetched {
@@ -2019,9 +2019,9 @@ mod tests {
         recovered.push(issues());
         for whole in [false, true] {
             let commit = |previous: Option<&ProviderSlot>, answer: &SourceAnswer| {
-                let failure = answer.answer.failure("gdev");
+                let failure = answer.answer.failure("gdex");
                 if whole {
-                    commit_source(previous, "gdev", answer, failure.as_ref(), later)
+                    commit_source(previous, "gdex", answer, failure.as_ref(), later)
                 } else {
                     commit_capability(previous, answer, "issues", failure.as_ref(), later)
                 }
@@ -2064,7 +2064,7 @@ mod tests {
                 assert!(!pulls.required());
                 assert_eq!(pulls.answered_at, Some(now));
                 assert_eq!(pulls.cursor.as_deref(), Some("keep-cursor"));
-                assert_eq!(keys(&saved), vec!["gdev:G/7"]);
+                assert_eq!(keys(&saved), vec!["gdex:G/7"]);
             } else {
                 assert!(saved.matters.is_empty());
             }

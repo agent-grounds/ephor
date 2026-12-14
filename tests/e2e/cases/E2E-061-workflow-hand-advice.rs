@@ -8,7 +8,7 @@ mod support;
 use serde_json::{json, Value};
 use support::*;
 
-const ITEM: &str = "gdev:graal/25705";
+const ITEM: &str = "gdex:grain/25705";
 const RAW: &str = "codex[xhigh]:openai:gpt-5.6-luna";
 
 /// Reconstruct the report's isolated registry, agent-only roster and fake
