@@ -340,10 +340,7 @@ jobs:
             pgo_required: true
           - os: macos-15          # aarch64-apple-darwin
             pgo_required: true
-          - os: windows-latest    # x86_64-pc-windows-msvc
-            pgo_required: true
-          - os: windows-11-arm    # aarch64-pc-windows-msvc
-            pgo_required: false
+          # No Windows target: its binary fails the self pass (§FS-002-release.3).
     steps:
       - uses: actions/checkout@v6
         with:
