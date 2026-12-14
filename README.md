@@ -59,13 +59,10 @@ Scripts that wrap ephor — your own checkout and update commands — reach it
 through `PROJECTS_BIN`, and `EPHOR_HOME` says where its configuration lives;
 both are ordinary environment variables, set wherever you set the rest.
 
-`cargo install ephor` is not available yet: nothing has been published, and the
-first release has to be tagged by hand before the bump workflows have anything
-to count from. The site-specific blocker is cleared —
-`scripts/check-no-site-specific.sh` passes on this tree, so no employer or
-vendor identifier and no real registry reaches an artifact — and what is left
-before a first release is in
-[§RM-001-forge-interface](docs/roadmap.md#rm-001-forge-interface-put-every-forge-behind-the-interface).
+A release is also on crates.io, so `cargo install ephor --locked` installs
+the latest one, and each GitHub release carries a self-checked binary for Linux
+and macOS; Windows is not a supported target yet
+([§FS-002-release.3](docs/functional-spec/FS-002-release.md#3-artifacts)).
 
 ## Requirements and releases
 

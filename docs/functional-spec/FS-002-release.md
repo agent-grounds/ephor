@@ -162,6 +162,11 @@ each built profile-guided, archived with its `sha256`, and attached to a GitHub
 release whose notes are the changelog section for that version. Re-running a
 partially-failed release skips what already exists rather than failing.
 
+**The supported targets are Linux and macOS.** Windows is not one yet: the self
+pass below walks an out-of-process forge, and the forge it writes is a shell
+script on PATH, which Windows cannot run as a command. A Windows binary would
+fail its own check, so none is published until the self pass holds there.
+
 **Self-checked means the binary did its job, not that it started.** What every
 artifact is held to is `doctor`'s self pass ([§FS-010-doctor.3](FS-010-doctor.md#3-two-passes-the-site-and-ephor-itself)): it builds a
 project of its own and walks the seams against it, so a binary that links,
