@@ -71,17 +71,26 @@ class FirstReleaseTests(ReleaseCase):
         repo.land_squash(1, "feat: found through origin", ("src/one.rs",))
         self.assertEqual(self.released(repo), [1])
 
-    def test_this_repository_s_changelog_takes_its_first_release(self) -> None:
+    def test_this_repository_s_changelog_takes_its_next_release(self) -> None:
+        # 0.1.0 is inline in the shipped changelog, so the next release rotates it out.
         shipping = (REPOSITORY_ROOT / "docs" / "changelog.md").read_text(encoding="utf-8")
+        shipped = release_section(shipping, "0.1.0")
+        conventions = shipping.split("## 2. [0.1.0]", 1)[0]
         repo = self.repo(shipping)
-        repo.land_squash(1, "feat: the change that ships first", ("src/one.rs",))
-        text = self.prepare(repo)
-        head, older = shipping.split("## 3. Older releases\n", 1)
-        self.assertEqual(
-            text,
-            head + f"## 2. [0.1.0] — {self.DATE}\n\n" + line(1, "feat: the change that ships first") + "\n\n"
-            "## 3. Older releases\n" + older,
-        )
+        repo.land_squash(1, "feat: the change 0.1.0 shipped", ("src/one.rs",))
+        repo.tag("0.1.0")
+        repo.land_squash(2, "feat: the change that ships next", ("src/two.rs",))
+
+        text = self.prepare(repo, "0.1.1")
+
+        self.assertTrue(text.startswith(conventions + f"## 2. [0.1.1] — {self.DATE}\n"), text)
+        self.assertEqual(listed_numbers(release_section(text, "0.1.1")), [2])
+        archive = (repo.path / "docs" / "changelog" / "0.1.0.md").read_text(encoding="utf-8")
+        self.assertTrue(archive.startswith("# 0.1.0 — 2026-12-14\n"), archive)
+        self.assertEqual(listed_numbers(archive), listed_numbers(shipped))
+        older = text.split("## 3. Older releases\n", 1)[1]
+        self.assertRegex(older, r"(?m)^- \[0\.1\.0\]\(changelog/0\.1\.0\.md\) — 2026-12-14")
+        self.assertNotIn("_None yet._", older)
 
 
 class LaterReleaseTests(ReleaseCase):
